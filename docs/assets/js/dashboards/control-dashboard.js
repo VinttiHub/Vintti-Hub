@@ -1054,6 +1054,7 @@
       if (bind === 'filter-search') return renderFilterSearch(el, scopedRows);
       if (bind === 'cohort') return renderCohort(el, scopedRows);
       if (bind === 'grouped-list') return renderGroupedList(el, scopedRows);
+      if (bind === 'opp-batch-list') return renderOppBatchList(el, scopedRows);
       if (bind === 'donut') return renderDonut(el, scopedRows);
       if (bind === 'donut-legend') return renderDonutLegend(el, scopedRows);
       if (bind === 'ranking') return renderRanking(el, scopedRows, {
@@ -2739,6 +2740,101 @@
     }).join('');
 
     el.innerHTML = `<div class="mdetail__body">${blocks}</div>`;
+  }
+
+  /* ---------- opp-batch-list: batches agrupados por opp + buscador ----------
+     Drawer de Batch delivery. Una fila por batch (batch_delivery_time_30d_detail),
+     agrupadas por opportunity_id para que los batches de una opp queden juntos.
+     El buscador filtra por puesto, cliente o número de opp. No cambia qué filas
+     entran: el contador del drawer y la card siguen leyendo las mismas filas. */
+  function renderOppBatchList(el, rows) {
+    const emptyText = el.dataset.emptyText || 'No data';
+    const ddmm = (ymd) => {
+      const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(ymd || ''));
+      return m ? `${m[3]}/${m[2]}` : '—';
+    };
+    const daysTxt = (n) => `${n} ${Number(n) === 1 ? 'día' : 'días'}`;
+
+    const byOpp = new Map();
+    (rows || []).forEach(r => {
+      const id = String(r.opportunity_id ?? '—');
+      let g = byOpp.get(id);
+      if (!g) {
+        g = { id, name: r.opp_position_name || '—', client: r.client_name || '', batches: [] };
+        byOpp.set(id, g);
+      }
+      g.batches.push(r);
+    });
+    const groups = Array.from(byOpp.values()).map(g => {
+      g.batches.sort((a, b) =>
+        String(a.batch_d || '').localeCompare(String(b.batch_d || '')) ||
+        (Number(a.batch_number) || 0) - (Number(b.batch_number) || 0));
+      const days = g.batches.map(b => Number(b.dias_entrega)).filter(Number.isFinite);
+      g.avg = days.length ? days.reduce((s, n) => s + n, 0) / days.length : null;
+      g.haystack = `${g.name} ${g.client} ${g.id} #${g.id}`.toLowerCase();
+      return g;
+    }).sort((a, b) =>
+      a.client.localeCompare(b.client, 'es', { sensitivity: 'base' }) ||
+      a.name.localeCompare(b.name, 'es', { sensitivity: 'base' }));
+
+    const query = el._obSearch || '';
+    el.innerHTML = `
+      <div class="obl__search">
+        <input type="search" class="obl__input" placeholder="Buscar opp, cliente o #id…"
+               value="${esc(query)}" autocomplete="off" aria-label="Buscar opp, cliente o número de opp">
+        <span class="obl__summary"></span>
+      </div>
+      <div class="obl__list"></div>`;
+    const input   = el.querySelector('.obl__input');
+    const listEl  = el.querySelector('.obl__list');
+    const summary = el.querySelector('.obl__summary');
+
+    const paint = () => {
+      const q = (el._obSearch || '').trim().toLowerCase();
+      const shown = q ? groups.filter(g => g.haystack.includes(q)) : groups;
+      const nBatches = shown.reduce((s, g) => s + g.batches.length, 0);
+      summary.textContent = `${shown.length} ${shown.length === 1 ? 'opp' : 'opps'} · ${nBatches} batches`;
+      if (!groups.length) {
+        listEl.innerHTML = `<div class="dlist__empty">${esc(emptyText)}</div>`;
+        return;
+      }
+      if (!shown.length) {
+        listEl.innerHTML = `<div class="dlist__empty">Ninguna opp coincide con «${esc(q)}»</div>`;
+        return;
+      }
+      listEl.innerHTML = shown.map(g => {
+        // Liviano a propósito: el origen de la fecha sólo se marca cuando es la
+        // excepción (vuelta a Sourcing); el caso normal (Start Date) no lleva nada.
+        const rowsHtml = g.batches.map(b => {
+          const back = b.origen_pedido === 'sourcing';
+          const d = Number(b.dias_entrega);
+          const from = `desde ${ddmm(b.fecha_pedido)}${back ? ' (volvió a Sourcing)' : ''}`;
+          return `
+            <div class="obl__batch" title="${esc(from)}">
+              <span>Batch #${esc(b.batch_number ?? '—')} · ${esc(ddmm(b.batch_d))}
+                <span class="obl__meta">· ${esc(from)}</span></span>
+              <span class="obl__days">${Number.isFinite(d) ? esc(daysTxt(d)) : '—'}</span>
+            </div>`;
+        }).join('');
+        const avg = g.avg == null ? '—' : `${Math.round(g.avg)} d`;
+        const n = g.batches.length;
+        const idLink = /^\d+$/.test(g.id)
+          ? `<a class="obl__id" href="./opportunity-detail.html?id=${encodeURIComponent(g.id)}" target="_blank" rel="noopener">#${esc(g.id)}</a>`
+          : '';
+        return `
+          <div class="obl__group">
+            <div class="obl__head">
+              <span class="obl__title">${esc(g.name)} ${idLink}
+                <span class="obl__client">· ${esc(g.client)}</span></span>
+              <span class="obl__stats">${n > 1 ? `prom. <b>${esc(avg)}</b> · ` : ''}${n} ${n === 1 ? 'batch' : 'batches'}</span>
+            </div>
+            ${rowsHtml}
+          </div>`;
+      }).join('');
+    };
+
+    input.addEventListener('input', () => { el._obSearch = input.value; paint(); });
+    paint();
   }
 
   /* ---------- selected month state (shared across detail panels + chart + Mes filter pill) ---------- */

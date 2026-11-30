@@ -121,6 +121,9 @@ def query(filters: dict, *_args, **_kwargs) -> tuple[str, dict]:
             o.opp_model,
             o.opp_stage,
             bp.pedido_d AS fecha_pedido,
+            -- De dónde sale la fecha: el Start Date (1ª entrada a Sourcing) o una
+            -- vuelta a Sourcing (tabla sourcing). Sólo informativo para el drawer.
+            CASE WHEN bp.pedido_d = o.pedido_ini_d THEN 'start_date' ELSE 'sourcing' END AS origen_pedido,
             (bp.batch_d - bp.pedido_d)::int AS dias_entrega
           FROM batch_pedido bp
           JOIN opp o ON o.opportunity_id = bp.opportunity_id
@@ -137,6 +140,7 @@ def query(filters: dict, *_args, **_kwargs) -> tuple[str, dict]:
           opp_model,
           opp_stage,
           TO_CHAR(fecha_pedido, 'YYYY-MM-DD') AS fecha_pedido,
+          origen_pedido,
           dias_entrega
         FROM detalle
         ORDER BY batch_d, opportunity_id, batch_number;
@@ -159,6 +163,7 @@ DATASET = {
         {"key": "opp_model", "label": "Modelo", "type": "string"},
         {"key": "opp_stage", "label": "Stage", "type": "string"},
         {"key": "fecha_pedido", "label": "Fecha pedido", "type": "date"},
+        {"key": "origen_pedido", "label": "Origen fecha pedido", "type": "string"},
     ],
     "measures": [
         {"key": "dias_entrega", "label": "Días entrega", "type": "number"},

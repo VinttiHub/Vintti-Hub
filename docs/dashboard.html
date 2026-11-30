@@ -11,7 +11,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Onest:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
 
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="./assets/css/control-dashboard-retro.css?v=129">
+  <link rel="stylesheet" href="./assets/css/control-dashboard-retro.css?v=131">
 </head>
 <body>
 
@@ -5298,7 +5298,7 @@
               <div class="hero-profile__name">
                 <span data-chart="op_kpi_batch_delivery_time_30d" data-bind="text" data-field="avg_dias_entrega_30d" data-reduce="first" data-fmt="int">—</span> días avg
               </div>
-              <div class="hero-profile__role">desde opp creation a batch presented · <span data-window-label>30d</span></div>
+              <div class="hero-profile__role">desde que entró a Sourcing hasta cada batch · <span data-window-label>30d</span></div>
             </div>
             <div class="hero-profile__pills">
               <span class="mini-pill"><span class="ic ic--cyan">B</span><span data-chart="op_kpi_batch_delivery_time_30d" data-bind="text" data-field="total_batches_30d" data-reduce="first" data-fmt="int">—</span> batches</span>
@@ -5496,7 +5496,7 @@
         <div class="card__head">
           <div>
             <h3 class="card__title">Batch delivery time · monthly</h3>
-            <p class="card__sub">Días promedio entre opp creation y batch presented</p>
+            <p class="card__sub">Días promedio desde que la opp entró a Sourcing hasta cada batch</p>
           </div>
           <span class="callout callout--soft">
             <span style="color:#0e1117;font-weight:700" data-chart="op_kpi_batch_delivery_time_30d" data-bind="text" data-field="avg_dias_entrega_30d" data-reduce="first" data-fmt="int">—</span>
@@ -11109,14 +11109,14 @@
           <header class="kpi-drawer__head">
             <span class="kpi-drawer__eyebrow">Operations · batches</span>
             <h3 class="kpi-drawer__title">Batch delivery · <span data-window-label>30d</span></h3>
-            <p class="kpi-drawer__sub">Días desde la creación de la opp hasta el primer batch presentado, período (<span data-window-label>30d</span>).</p>
+            <p class="kpi-drawer__sub">Días desde que la opp entró a Sourcing (Start Date o la última vuelta a Sourcing) hasta cada batch presentado en el período (<span data-window-label>30d</span>). El número de la card es el promedio de todos los batches.</p>
             <button type="button" class="kpi-drawer__close" data-kpi-drawer-close aria-label="Cerrar">×</button>
           </header>
           <div class="kpi-drawer__body">
             <section class="kpi-drawer__section">
               <h4 class="kpi-drawer__section-title">Batches · <span data-window-label>30d</span> <span class="count" data-chart="op_table_batch_delivery_time_30d_detail" data-bind="text" data-reduce="count" data-fmt="int">—</span></h4>
-              <div class="dlist" data-chart="op_table_batch_delivery_time_30d_detail" data-bind="list"
-                   data-list-name="opp_position_name" data-list-sub="client_name" data-list-date="dias_entrega" data-limit="80"></div>
+              <div class="dlist obl" data-chart="op_table_batch_delivery_time_30d_detail" data-bind="opp-batch-list"
+                   data-empty-text="No hay batches en el período"></div>
             </section>
           </div>
         </div>
@@ -11253,7 +11253,7 @@
     </div>
 </div>
 
-<script src="./assets/js/dashboards/control-dashboard.js?v=164" defer></script>
+<script src="./assets/js/dashboards/control-dashboard.js?v=166" defer></script>
   <script src="./assets/js/apriora-notifier.js?v=20260723-1" defer></script>
 </body>
 </html>
