@@ -48,6 +48,15 @@ _WHITESPACE_RE = re.compile(r'\s+')
 _LINKEDIN_DOMAIN_RE = re.compile(r'linkedin\.com.*', flags=re.I)
 _BLACKLIST_COLUMN_CACHE = None
 
+# Únicas personas que pueden SACAR a un candidato de la blacklist (agregar sigue abierto).
+# BLACKLIST_REMOVERS de docs/assets/js/candidate-details.js: si tocás una, tocá la otra.
+BLACKLIST_REMOVERS = {
+    "agostina@vintti.com",
+    "agustin@vintti.com",
+    "lara@vintti.com",
+    "pgonzales@vintti.com",
+}
+
 # --------------------------------------------------------------------------- #
 # hire_opportunity.replacement_guarantee_days
 #
@@ -3677,6 +3686,11 @@ def create_blacklist_entry():
 
 @bp.route('/api/blacklist/<int:blacklist_id>', methods=['DELETE'])
 def delete_blacklist_entry(blacklist_id):
+    editor_email = (request.headers.get('X-User-Email') or '').strip().lower()
+    if editor_email not in BLACKLIST_REMOVERS:
+        return jsonify({
+            'error': 'Only Agostina, Agustin or Lara can remove a candidate from the blacklist.'
+        }), 403
     conn = get_connection()
     cursor = conn.cursor(cursor_factory=RealDictCursor)
     try:

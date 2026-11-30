@@ -4855,6 +4855,22 @@ function wireVideoLinkDedupe() {
     return;
   }
 
+  // Únicas personas que pueden SACAR a un candidato de la blacklist (agregar sigue abierto).
+  // BLACKLIST_REMOVERS de backend/routes/candidates_routes.py: si tocás una, tocá la otra.
+  const BLACKLIST_REMOVERS = new Set([
+    'agostina@vintti.com',
+    'agustin@vintti.com',
+    'lara@vintti.com',
+    'pgonzales@vintti.com'
+  ]);
+  const REMOVE_DENIED_MSG = 'Only Agostina, Agustin or Lara can remove a candidate from the blacklist.';
+  function currentUserEmail() {
+    return (localStorage.getItem('user_email') || sessionStorage.getItem('user_email') || '')
+      .toLowerCase()
+      .trim();
+  }
+  const canRemoveFromBlacklist = () => BLACKLIST_REMOVERS.has(currentUserEmail());
+
   const state = {
     candidateId,
     blacklistId: null,
@@ -4917,7 +4933,14 @@ function wireVideoLinkDedupe() {
         cardDescription.style.display = 'none';
       }
     }
-    setStatusMessage(checked ? 'Candidate is currently blacklisted.' : '');
+    const locked = checked && !canRemoveFromBlacklist();
+    checkbox.disabled = locked || state.busy;
+    checkbox.title = locked ? REMOVE_DENIED_MSG : '';
+    setStatusMessage(
+      checked
+        ? (locked ? `Candidate is currently blacklisted. ${REMOVE_DENIED_MSG}` : 'Candidate is currently blacklisted.')
+        : ''
+    );
   }
 
   window.__applyBlacklistState = function applyBlacklistState(payload) {
@@ -4935,6 +4958,12 @@ function wireVideoLinkDedupe() {
       return;
     }
     const shouldBlacklist = checkbox.checked;
+    if (!shouldBlacklist && !canRemoveFromBlacklist()) {
+      checkbox.checked = state.isBlacklisted;
+      paintState();
+      showCuteToast(REMOVE_DENIED_MSG, 4000);
+      return;
+    }
     if (shouldBlacklist) {
       const confirmed = await confirmBlacklistAddition();
       if (!confirmed) {
@@ -4963,7 +4992,10 @@ function wireVideoLinkDedupe() {
       } else {
         const blacklistId = state.blacklistId || (await ensureBlacklistId());
         if (blacklistId) {
-          const resp = await fetch(`${API}/api/blacklist/${blacklistId}`, { method: 'DELETE' });
+          const resp = await fetch(`${API}/api/blacklist/${blacklistId}`, {
+            method: 'DELETE',
+            headers: { 'X-User-Email': currentUserEmail() }
+          });
           if (!resp.ok) throw new Error(await resp.text().catch(() => 'Failed to delete blacklist entry'));
         } else {
           console.warn('⚠️ No blacklist entry found for candidate, skipping delete');
@@ -4979,8 +5011,8 @@ function wireVideoLinkDedupe() {
       paintState();
       alert('We could not update the blacklist status. Please try again.');
     } finally {
-      checkbox.disabled = false;
       state.busy = false;
+      paintState();
     }
   });
 })();
