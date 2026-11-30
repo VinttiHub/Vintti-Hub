@@ -599,7 +599,7 @@ function createDurationItems(entries = [], type) {
     if (entry.start_reference_date) {
       timelineParts.push(`Start ${formatDisplayDate(entry.start_reference_date)}`);
     }
-    const isBatchMetric = ["avgBatchOpen", "avgBatchClosed", "avgBatchCW", "avgBatchCL"].includes(type);
+    const isBatchMetric = ["avgBatchOpen", "avgBatchClosed", "avgBatchCW", "avgBatchCL", "avgBatchAll"].includes(type);
     const endLabel = isBatchMetric ? "First batch" : "Close";
     const endDate = isBatchMetric ? entry.first_batch_date : entry.close_date;
     if (endDate) {
@@ -646,10 +646,14 @@ function resolveDurationEntryDate(entry = {}, metricKey) {
   if (metricKey === "avgBatchOpen") {
     return entry.start_reference_date || entry.first_batch_date || entry.close_date || null;
   }
-  if (metricKey === "avgBatchClosed" || metricKey === "avgBatchCW" || metricKey === "avgBatchCL") {
+  if (metricKey === "avgBatchClosed" || metricKey === "avgBatchCW" || metricKey === "avgBatchCL" || metricKey === "avgBatchAll") {
     return entry.close_date || entry.first_batch_date || entry.start_reference_date || null;
   }
   return entry.close_date || entry.first_batch_date || entry.start_reference_date || null;
+}
+const OPEN_BATCH_STAGES = ["sourcing", "interviewing", "negotiating"];
+function isOpenBatchStage(stage) {
+  return OPEN_BATCH_STAGES.includes(String(stage || "").trim().toLowerCase());
 }
 function createPipelineItems(entries = [], options = {}) {
   const { statusResolver } = options;
@@ -863,9 +867,18 @@ function buildDetailModalPayload(type, options = {}, state = metricsState) {
       const rows = durationDetails[metricKey] || [];
       // Open es el pipeline de hoy (cualquier start date): no se recorta por el rango,
       // o el detalle lista menos opps de las que promedia la card.
+      // General = Open ∪ Closed: las abiertas pasan sin recorte (como Open) y las
+      // cerradas se recortan por close date (como Closed), igual que el AVG del backend.
       durationCache[metricKey] =
         metricKey === "avgBatchOpen"
           ? rows
+          : metricKey === "avgBatchAll"
+          ? rows.filter((entry) => isOpenBatchStage(entry.opportunity_stage)).concat(
+              filterDetailEntries(
+                rows.filter((entry) => !isOpenBatchStage(entry.opportunity_stage)),
+                (entry) => resolveDurationEntryDate(entry, metricKey)
+              )
+            )
           : filterDetailEntries(rows, (entry) => resolveDurationEntryDate(entry, metricKey));
     }
     return durationCache[metricKey];
@@ -1014,6 +1027,22 @@ function buildDetailModalPayload(type, options = {}, state = metricsState) {
         ],
         items,
         emptyMessage: "No closed opportunities with a documented first batch in the selected window.",
+      };
+    }
+    case "avgBatchAll": {
+      const items = getDurationItems("avgBatchAll");
+      const filteredAvg = computeDurationAverage(getDurationEntries("avgBatchAll"));
+      return {
+        title: "Average days to first batch (General)",
+        context: `Current pipeline${recruiterSuffix} plus opportunities closed in ${readableRange} that had a first batch before closing.`,
+        summaryLines: [
+          `Average: ${formatDaysSummary(
+            useFilteredSummary ? filteredAvg : selectedMetrics.avg_days_to_first_batch_all
+          )}`,
+          `Opportunities included: ${getDurationCount("avgBatchAll")}`,
+        ],
+        items,
+        emptyMessage: "No open or closed opportunities with a documented first batch in the selected window.",
       };
     }
     case "avgBatchCW": {
@@ -1257,6 +1286,13 @@ const TEAM_METRIC_DETAIL_CONFIG = {
     aggregator: "average",
     metricKey: "avg_days_to_first_batch_cl",
     getValue: (row) => safeNumber(row?.avg_days_to_first_batch_cl),
+    formatValue: (value) => formatDaysValue(value),
+  },
+  avgBatchAll: {
+    title: "Average days to first batch (General)",
+    aggregator: "average",
+    metricKey: "avg_days_to_first_batch_all",
+    getValue: (row) => safeNumber(row?.avg_days_to_first_batch_all),
     formatValue: (value) => formatDaysValue(value),
   },
   interviewRate: {
@@ -1602,10 +1638,8 @@ function updateCardsForLead(hrLeadEmail) {
   const left90HelperEl = $("#left90Helper");
   const avgCloseWinEl = $("#avgCloseWinValue");
   const avgCloseLostEl = $("#avgCloseLostValue");
-  const avgBatchOpenEl = $("#avgBatchOpenValue");
   const avgBatchClosedEl = $("#avgBatchClosedValue");
-  const avgBatchCWEl = $("#avgBatchCWValue");
-  const avgBatchCLEl = $("#avgBatchCLValue");
+  const avgBatchAllEl = $("#avgBatchAllValue");
   const interviewRateEl = $("#interviewRateValue");
   const interviewHelperEl = $("#interviewRateHelper");
   const hireRateEl = $("#hireRateValue");
@@ -1636,10 +1670,8 @@ function updateCardsForLead(hrLeadEmail) {
       left90HelperEl.textContent = "Start dates documented: – · Missing: –";
     if (avgCloseWinEl) avgCloseWinEl.textContent = "–";
     if (avgCloseLostEl) avgCloseLostEl.textContent = "–";
-    if (avgBatchOpenEl) avgBatchOpenEl.textContent = "–";
     if (avgBatchClosedEl) avgBatchClosedEl.textContent = "–";
-    if (avgBatchCWEl) avgBatchCWEl.textContent = "–";
-    if (avgBatchCLEl) avgBatchCLEl.textContent = "–";
+    if (avgBatchAllEl) avgBatchAllEl.textContent = "–";
     if (interviewRateEl) interviewRateEl.textContent = "–";
     if (interviewHelperEl) interviewHelperEl.textContent = "(— / —)";
     if (hireRateEl) hireRateEl.textContent = "–";
@@ -1791,18 +1823,6 @@ function updateCardsForLead(hrLeadEmail) {
   }
 
   // --- Average days to first batch ---
-  if (avgBatchOpenEl) {
-    const newBatchOpen = m.avg_days_to_first_batch_open;
-    if (newBatchOpen == null) {
-      avgBatchOpenEl.textContent = "–";
-    } else {
-      const fromBatchOpen = parseFloatSafe(avgBatchOpenEl.textContent);
-      animateValue(avgBatchOpenEl, fromBatchOpen, newBatchOpen, {
-        formatter: (v) => formatDaysValue(v),
-      });
-    }
-  }
-
   if (avgBatchClosedEl) {
     const newBatchClosed = m.avg_days_to_first_batch_closed;
     if (newBatchClosed == null) {
@@ -1816,8 +1836,7 @@ function updateCardsForLead(hrLeadEmail) {
   }
 
   [
-    [avgBatchCWEl, m.avg_days_to_first_batch_cw],
-    [avgBatchCLEl, m.avg_days_to_first_batch_cl],
+    [avgBatchAllEl, m.avg_days_to_first_batch_all],
   ].forEach(([el, value]) => {
     if (!el) return;
     if (value == null) {
@@ -2433,6 +2452,7 @@ function buildGlobalAverageSummary(state = metricsState) {
     "avg_days_to_first_batch_closed",
     "avg_days_to_first_batch_cw",
     "avg_days_to_first_batch_cl",
+    "avg_days_to_first_batch_all",
     "sent_vs_interview_sample_count",
     "churn_total",
     "hire_total_lifetime",
@@ -2931,6 +2951,7 @@ const HISTORY_METRIC_DETAIL_MAP = {
   avg_days_to_first_batch_closed: "avgBatchClosed",
   avg_days_to_first_batch_cw: "avgBatchCW",
   avg_days_to_first_batch_cl: "avgBatchCL",
+  avg_days_to_first_batch_all: "avgBatchAll",
   interview_rate: "interviewRate",
   hire_rate: "hireRate",
   sent_vs_interview_ratio: "sentVsInterview",

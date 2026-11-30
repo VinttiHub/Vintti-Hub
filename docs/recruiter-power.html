@@ -16,7 +16,7 @@
 <link rel="stylesheet" href="./assets/css/sidebar.css" />
   <!-- Tarjeta por recruiter, la MISMA que pinta docs/cv-review.html -->
   <link rel="stylesheet" href="./assets/css/cv-review-cards.css?v=20260827-shared" />
-  <link rel="stylesheet" href="./assets/css/recruiter-power.css?v=28" />
+  <link rel="stylesheet" href="./assets/css/recruiter-power.css?v=29" />
   <style>
     .metric-card[data-metric-detail] {
       cursor: pointer;
@@ -369,23 +369,6 @@
         <div class="metric-group__head"><span class="metric-group__icon">📦</span><span class="metric-group__label">Time to first batch</span><span class="metric-group__rule"></span></div>
       <section class="metrics-cards">
       <article
-        class="metric-card metric-batch-open metric-card--detail-disabled"
-        data-metric-detail="avgBatchOpen"
-        role="button"
-        tabindex="-1"
-        aria-disabled="true"
-      >
-        <div class="metric-header">
-          <span class="metric-label">Average days to first batch (Open)</span>
-          <span class="metric-pill metric-pill-conv">Current pipeline</span>
-        </div>
-        <div class="metric-value" id="avgBatchOpenValue">–</div>
-        <p class="metric-caption">
-          All opportunities currently in Sourcing, Interviewing or Negotiating.
-        </p>
-      </article>
-
-      <article
         class="metric-card metric-batch-closed metric-card--detail-disabled"
         data-metric-detail="avgBatchClosed"
         role="button"
@@ -403,36 +386,19 @@
       </article>
 
       <article
-        class="metric-card metric-batch-cw metric-card--detail-disabled"
-        data-metric-detail="avgBatchCW"
+        class="metric-card metric-batch-all metric-card--detail-disabled"
+        data-metric-detail="avgBatchAll"
         role="button"
         tabindex="-1"
         aria-disabled="true"
       >
         <div class="metric-header">
-          <span class="metric-label">Average days to first batch (Closed Win)</span>
-          <span class="metric-pill metric-pill-win-soft">Selected range</span>
+          <span class="metric-label">Average days to first batch (General)</span>
+          <span class="metric-pill metric-pill-conv">Open + closed</span>
         </div>
-        <div class="metric-value" id="avgBatchCWValue">–</div>
+        <div class="metric-value" id="avgBatchAllValue">–</div>
         <p class="metric-caption">
-          <strong>Closed Win</strong> opportunities in the selected range where the first batch landed before closing.
-        </p>
-      </article>
-
-      <article
-        class="metric-card metric-batch-cl metric-card--detail-disabled"
-        data-metric-detail="avgBatchCL"
-        role="button"
-        tabindex="-1"
-        aria-disabled="true"
-      >
-        <div class="metric-header">
-          <span class="metric-label">Average days to first batch (Closed Lost)</span>
-          <span class="metric-pill metric-pill-lost-soft">Selected range</span>
-        </div>
-        <div class="metric-value" id="avgBatchCLValue">–</div>
-        <p class="metric-caption">
-          <strong>Closed Lost</strong> opportunities in the selected range where the first batch landed before closing.
+          Current pipeline plus opportunities closed in the selected range, all together.
         </p>
       </article>
       </section>
@@ -723,7 +689,7 @@
   <script src="./assets/js/sidebar.js?v=20261026-role-access" defer></script>
   <script src="./assets/js/cv-review-cards.js?v=20260827-shared"></script>
   <script src="./assets/js/jd-review-cards.js?v=20260925-1"></script>
-  <script src="./assets/js/recruiter-power.js?v=20261026-role-access"></script>
+  <script src="./assets/js/recruiter-power.js?v=20261130-batch-general"></script>
   <script src="./assets/js/recruiter-power-jd.js?v=20260925-1"></script>
   <script src="./assets/js/apriora-notifier.js?v=20260723-1" defer></script>
 </body>

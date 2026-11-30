@@ -384,7 +384,27 @@ def register_recruiter_metrics_routes(app):
                       AND fb.first_batch_date <= b.close_date
                       AND b.close_date >= %(win_start)s
                       AND b.close_date <  %(win_end)s
-                ) AS avg_days_to_first_batch_cl
+                ) AS avg_days_to_first_batch_cl,
+
+                -- General = Open ∪ Closed: promedio sobre la unión (no promedio de promedios).
+                -- Mismos filtros que las dos de arriba; si se toca uno, tocar el otro y la
+                -- fila 'avgBatchAll' de duration_details_sql.
+                AVG(
+                    (CASE WHEN fb.first_batch_date < b.start_reference_date THEN 7 ELSE fb.first_batch_date - b.start_reference_date END)::numeric
+                ) FILTER (
+                    WHERE fb.first_batch_date IS NOT NULL
+                      AND b.start_reference_date IS NOT NULL
+                      AND (
+                        b.opp_stage IN ('Sourcing', 'Interviewing', 'Negotiating')
+                        OR (
+                          b.opp_stage IN ('Close Win', 'Closed Lost')
+                          AND b.close_date IS NOT NULL
+                          AND fb.first_batch_date <= b.close_date
+                          AND b.close_date >= %(win_start)s
+                          AND b.close_date <  %(win_end)s
+                        )
+                      )
+                ) AS avg_days_to_first_batch_all
 
             FROM base b
             LEFT JOIN first_batches fb
@@ -424,6 +444,7 @@ def register_recruiter_metrics_routes(app):
             a.avg_days_to_first_batch_closed,
             a.avg_days_to_first_batch_cw,
             a.avg_days_to_first_batch_cl,
+            a.avg_days_to_first_batch_all,
             c.last_20_count,
             c.last_20_win,
             pr.sent_candidate_count,
@@ -722,6 +743,25 @@ def register_recruiter_metrics_routes(app):
                         THEN (CASE WHEN fb.first_batch_date < b.start_reference_date THEN 7 ELSE fb.first_batch_date - b.start_reference_date END)::int
                         ELSE NULL
                     END
+                ),
+                (
+                    'avgBatchAll',
+                    CASE
+                        WHEN fb.first_batch_date IS NOT NULL
+                          AND b.start_reference_date IS NOT NULL
+                          AND (
+                            b.opp_stage IN ('Sourcing', 'Interviewing', 'Negotiating')
+                            OR (
+                              b.opp_stage IN ('Close Win', 'Closed Lost')
+                              AND b.close_date IS NOT NULL
+                              AND fb.first_batch_date <= b.close_date
+                              AND b.close_date >= %(win_start)s
+                              AND b.close_date <  %(win_end)s
+                            )
+                          )
+                        THEN (CASE WHEN fb.first_batch_date < b.start_reference_date THEN 7 ELSE fb.first_batch_date - b.start_reference_date END)::int
+                        ELSE NULL
+                    END
                 )
         ) AS d(metric_type, duration_days)
         WHERE d.duration_days IS NOT NULL
@@ -984,6 +1024,7 @@ def register_recruiter_metrics_routes(app):
             avg_days_batch_closed = _float_or_none(r.get("avg_days_to_first_batch_closed"))
             avg_days_batch_cw = _float_or_none(r.get("avg_days_to_first_batch_cw"))
             avg_days_batch_cl = _float_or_none(r.get("avg_days_to_first_batch_cl"))
+            avg_days_batch_all = _float_or_none(r.get("avg_days_to_first_batch_all"))
 
             sent_candidates = int(r.get("sent_candidate_count") or 0)
             interview_eligible_candidates = int(r.get("interview_eligible_candidate_count") or 0)
@@ -1039,6 +1080,7 @@ def register_recruiter_metrics_routes(app):
                     "avg_days_to_first_batch_closed": avg_days_batch_closed,
                     "avg_days_to_first_batch_cw": avg_days_batch_cw,
                     "avg_days_to_first_batch_cl": avg_days_batch_cl,
+                    "avg_days_to_first_batch_all": avg_days_batch_all,
                     "interview_rate": {
                         "pct": interview_pct,
                         "interviewed": interviewed_candidates,
