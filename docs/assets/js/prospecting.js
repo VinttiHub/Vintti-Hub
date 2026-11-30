@@ -1901,7 +1901,9 @@
       b.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> ' + (dry ? "Revisando…" : "Importando…");
       var payload = { csv: csvText, owner_email: owner, week_label: q("prImWeek").value.trim(), dry: dry };
       if (mapping) payload.mapping = mapping;
-      api("/prospecting/companies/import", { method: "POST", body: JSON.stringify(payload) })
+      var call = dry ? api("/prospecting/companies/import", { method: "POST", body: JSON.stringify(payload) })
+        : importInBatches(payload, b);
+      call
         .then(function (r) {
           mapping = r.mapping;
           rowFilter = null;
@@ -1923,8 +1925,62 @@
             toast('<i class="fa-solid fa-file-import"></i> Importación lista: ' + r.summary.create + " creadas, " + r.summary.assign + " asignadas.");
           }
         })
-        .catch(function (e) { err(e.message); })
+        .catch(function (e) {
+          // Una tanda se cortó: se muestra lo que sí volvió y hay que revisar de nuevo.
+          if (e.partial) {
+            rowFilter = null;
+            render(e.partial);
+            load();
+            btn("go").hidden = true;
+            btn("check").hidden = false;
+          }
+          err(e.message);
+        })
         .then(function () { running = false; b.disabled = false; b.innerHTML = label; });
+    };
+
+    /* Import real en tandas de IMPORT_BATCH filas a aplicar: ~900 filas en un request pasan los
+       120 s del balanceador de App Runner («Could not reach» y se pierde el detalle). Cada tanda
+       manda `rows: [desde, hasta]`; los rangos cubren todas las filas una sola vez. Un backend
+       viejo no devuelve `rows_range`: esa única respuesta ya es el import completo. */
+    var IMPORT_BATCH = 100;
+    var importInBatches = function (payload, b) {
+      var preview = (lastResult && lastResult.rows) || [];
+      var todo = preview.filter(function (x) { return x.action === "create" || x.action === "assign"; })
+        .map(function (x) { return x.row; }).sort(function (a, c) { return a - c; });
+      var ranges = [], lo = 0;
+      for (var i = 0; i < todo.length; i += IMPORT_BATCH) {
+        var last = i + IMPORT_BATCH >= todo.length;
+        var hi = last ? 1e9 : todo[i + IMPORT_BATCH - 1];
+        ranges.push([lo, hi]);
+        lo = hi + 1;
+      }
+      if (!ranges.length) ranges.push([0, 1e9]);
+      var acc = null, applied = 0;
+      var merge = function (r) {
+        if (!acc) { acc = r; return; }
+        acc.rows = acc.rows.concat(r.rows || []);
+        Object.keys(r.summary || {}).forEach(function (k) { acc.summary[k] = (acc.summary[k] || 0) + r.summary[k]; });
+      };
+      var step = function (idx) {
+        if (idx >= ranges.length) return Promise.resolve(acc);
+        b.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Importando ' + applied + " / " + todo.length + "…";
+        var body = Object.assign({}, payload, { rows: ranges[idx] });
+        return api("/prospecting/companies/import", { method: "POST", body: JSON.stringify(body) }).then(function (r) {
+          merge(r);
+          if (!r.rows_range) return acc;  // backend viejo: ya importó todo de una
+          applied += todo.filter(function (n) { return n >= ranges[idx][0] && n <= ranges[idx][1]; }).length;
+          return step(idx + 1);
+        }, function (e) {
+          var ok = acc ? acc.summary.create + acc.summary.assign : 0;
+          var from = todo.filter(function (n) { return n >= ranges[idx][0]; })[0] || ranges[idx][0];
+          var e2 = new Error("Se importaron " + ok + " de " + todo.length + ". La tanda desde la fila " + from +
+            " no respondió (" + e.message + "): puede que se haya guardado igual. Tocá Revisar de nuevo antes de reintentar.");
+          e2.partial = acc;
+          throw e2;
+        });
+      };
+      return step(0);
     };
     box.addEventListener("click", function (e) {
       if (e.target === box) return close();

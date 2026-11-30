@@ -353,6 +353,11 @@ Código en `backend/prospecting/` (`constants.py`, `store.py`, `workflows.py`) +
   la fila sin owner usa el desplegable. Status/start date del CSV no se importan. Cada fila con SAVEPOINT y
   `_run_instant` (workflow 2 como en «Nueva empresa»). Tope 2000 filas. Si `OPTS.bdrs` llegó vacío, el modal
   vuelve a pedir `/options`.
+  **Import en tandas (2026-11-30)**: el import real va en tandas de 100 filas a aplicar (`rows: [desde, hasta]`,
+  números de fila; el backend clasifica el CSV entero y aplica/devuelve sólo el rango, con eco `rows_range`).
+  Motivo: ~860 filas en un request pasaron los 120 s del balanceador de App Runner → «Could not reach» y se
+  perdió el detalle (gunicorn, con timeout 300, igual commiteó). Sin `rows_range` (backend viejo) el JS toma la
+  respuesta como el import completo. Las pills del resultado filtran la tabla por acción.
 - **Exportar a CSV (2026-10-29)**: Acciones → «Exportar a CSV», con las columnas que se elijan
   (arranca con las de la tabla). `POST /prospecting/companies/export` y `/contacts/export`, mismos
   `ids` / `filters` que la edición masiva (`_bulk_target_ids()`), tope `EXPORT_MAX` = 20000. El

@@ -557,6 +557,18 @@ def company_import():
         rows = csv_import.apply_mapping(raw_rows, mapping)
         active = {u["email"] for u in store.list_users(cur)}
         items = csv_import.classify(cur, rows, default_owner or None, bdrs, active)
+        # Import por tandas (`rows: [desde, hasta]`, números de fila de Excel): se clasifica el CSV
+        # entero (así «dominio repetido» da igual que en la revisión) pero se aplican y devuelven
+        # sólo las filas del rango. Un import de ~900 filas en un solo request pasa los 120 s del
+        # balanceador de App Runner: el navegador ve «Could not reach» y se pierde el detalle.
+        rng = body.get("rows")
+        if not dry and isinstance(rng, list) and len(rng) == 2:
+            try:
+                lo, hi = int(rng[0]), int(rng[1])
+            except (TypeError, ValueError):
+                return jsonify({"error": "rows tiene que ser [desde, hasta]."}), 400
+            items = [it for it in items if lo <= it["row"] <= hi]
+            resp["rows_range"] = [lo, hi]
         if not dry:
             for it in items:
                 if it["action"] not in ("create", "assign"):
