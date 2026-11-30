@@ -1808,7 +1808,7 @@
     }
 
     // Cambiar algo invalida el preview: hay que volver a revisar antes de importar.
-    var reset = function () { btn("go").hidden = true; btn("check").hidden = false; q("prImResult").hidden = true; err(""); };
+    var reset = function () { rowFilter = null; btn("go").hidden = true; btn("check").hidden = false; q("prImResult").hidden = true; err(""); };
     q("prImFile").addEventListener("change", function () {
       reset();
       csvText = null;
@@ -1860,17 +1860,26 @@
       reset();
     });
 
+    // Las pills filtran la tabla por resultado (click de nuevo o «Ver todas» → todas).
+    var lastResult = null, rowFilter = null;
     var render = function (r) {
+      lastResult = r;
       if (!r.summary) { q("prImResult").hidden = true; return; }
       var s = r.summary;
+      var pill = function (k, n, txt) {
+        return '<button type="button" class="pr-import__pill is-' + k + '" data-im-filter="' + k + '" aria-pressed="' +
+          (rowFilter === k) + '"' + (n ? ' title="Ver sólo estas filas"' : " disabled") + ">" + n + txt + "</button>";
+      };
+      var txts = { create: r.dry ? " nuevas" : " creadas", assign: r.dry ? " se asignan" : " asignadas", skip: " salteadas", error: " con error" };
+      var rows = r.rows.filter(function (x) { return !rowFilter || x.action === rowFilter; });
       q("prImResult").innerHTML =
         '<div class="pr-import__sum">' +
-          '<span class="pr-import__pill is-create">' + s.create + (r.dry ? " nuevas" : " creadas") + "</span>" +
-          '<span class="pr-import__pill is-assign">' + s.assign + (r.dry ? " se asignan" : " asignadas") + "</span>" +
-          '<span class="pr-import__pill is-skip">' + s.skip + " salteadas</span>" +
-          '<span class="pr-import__pill is-error">' + s.error + " con error</span></div>" +
-        (r.rows.length ? '<div class="pr-import__list"><table class="pr-table pr-import__rows"><thead><tr><th>Fila</th><th>Empresa</th><th>Dominio</th><th>Owner</th><th>Qué pasa</th></tr></thead><tbody>' +
-          r.rows.map(function (x) {
+          pill("create", s.create, txts.create) + pill("assign", s.assign, txts.assign) +
+          pill("skip", s.skip, txts.skip) + pill("error", s.error, txts.error) + "</div>" +
+        (rowFilter ? '<p class="pr-import__filtered">Mostrando ' + rows.length + txts[rowFilter] +
+          ' · <button type="button" class="pr-wf-link" data-im-filter="">Ver todas</button></p>' : "") +
+        (rows.length ? '<div class="pr-import__list"><table class="pr-table pr-import__rows"><thead><tr><th>Fila</th><th>Empresa</th><th>Dominio</th><th>Owner</th><th>Qué pasa</th></tr></thead><tbody>' +
+          rows.map(function (x) {
             return '<tr class="is-' + x.action + '"><td>' + x.row + "</td><td>" + esc(x.name) + "</td><td>" + esc(x.domain) +
               "</td><td>" + esc(ownerName(x.owner) || "—") + '</td><td><b>' + IMPORT_LABELS[x.action] + "</b> · " + esc(x.reason) + "</td></tr>";
           }).join("") + "</tbody></table></div>" : "");
@@ -1895,6 +1904,7 @@
       api("/prospecting/companies/import", { method: "POST", body: JSON.stringify(payload) })
         .then(function (r) {
           mapping = r.mapping;
+          rowFilter = null;
           renderMap(r);
           render(r);
           if (dry) {
@@ -1918,6 +1928,13 @@
     };
     box.addEventListener("click", function (e) {
       if (e.target === box) return close();
+      var f = e.target.closest("[data-im-filter]");
+      if (f) {
+        if (f.disabled || !lastResult) return;
+        var key = f.getAttribute("data-im-filter") || null;
+        rowFilter = rowFilter === key ? null : key;
+        return render(lastResult);
+      }
       var b = e.target.closest("[data-im]");
       if (!b) return;
       var k = b.getAttribute("data-im");

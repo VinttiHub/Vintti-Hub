@@ -2615,7 +2615,12 @@ div.pr-filter__input.pr-owner-locked { background: rgba(15, 23, 42, .04); }
 @media (max-width: 860px) { .pr-import__top { grid-template-columns: 1fr; } }
 .pr-import__top .pr-filter { display: flex; flex-direction: column; gap: 6px; }
 .pr-import__sum { display: flex; flex-wrap: wrap; gap: 8px; }
-.pr-import__pill { font-size: 13px; font-weight: 600; padding: 4px 12px; border-radius: 999px; }
+.pr-import__pill { font: inherit; font-size: 13px; font-weight: 600; padding: 4px 12px; border-radius: 999px; border: 0; cursor: pointer; box-shadow: 0 0 0 2px transparent; transition: box-shadow .15s, filter .15s; }
+.pr-import__pill:not(:disabled):hover { filter: brightness(.96); }
+.pr-import__pill:disabled { cursor: default; opacity: .6; }
+.pr-import__pill[aria-pressed="true"] { box-shadow: 0 0 0 2px currentColor; }
+.pr-import__pill.is-create[aria-pressed="true"] { box-shadow: 0 0 0 2px color-mix(in srgb, #c1ff72 55%, #1b2433); }
+.pr-import__filtered { font-size: 12.5px; color: var(--pr-ink-3); margin: 0; }
 .pr-import__pill.is-create { background: #c1ff72; color: #1b2433; }
 .pr-import__pill.is-assign { background: color-mix(in srgb, #6c38ff 14%, #fff); color: #6c38ff; }
 .pr-import__pill.is-skip { background: color-mix(in srgb, #4ba9ff 16%, #fff); color: #1b5fa8; }
