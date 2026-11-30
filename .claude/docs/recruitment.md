@@ -1,10 +1,10 @@
 # Recruitment
 
-## Apriora: las 6 preguntas obligatorias de screening
+## Apriora: las 7 preguntas obligatorias de screening
 
 El botón **Create Job in Apriora** de `docs/opportunity-detail.html` (pestaña Job Description)
 crea la entrevista vía `POST /opportunities/<id>/alex/create_position`. Toda entrevista creada
-desde el Hub lleva 6 preguntas fijas de screening + el criterio de inglés C1. La definición
+desde el Hub lleva 7 preguntas fijas de screening + el criterio de inglés C1. La definición
 única está en **`backend/utils/alex.py::APRIORA_SCREENING_QUESTIONS`**: de ahí salen el template
 de Apriora, el fallback por `additionalQuestions` y la verificación posterior. Tocar una lista y
 no la otra es el error a evitar.
@@ -45,9 +45,29 @@ Tres cosas que no son obvias:
   pondría en cero las preguntas del rol que Apriora genera desde la JD, que son el grueso de la
   entrevista.
 
+### La 7ª: dos trabajos / negocio aparte (knockout, desde 2026-12)
+
+`two_jobs` pregunta si el candidato tiene dos trabajos o un negocio aparte. **Ante cualquier sí**
+(aunque diga que lo dejaría), Alex le dice con amabilidad que por ahora no puede seguir en el
+proceso y termina la entrevista. Así lo decidió la owner el 2026-11-30.
+
+- **Es best-effort.** La API de Apriora no tiene campo para descartar al candidato ni para
+  cortar la entrevista: sólo existe la `interviewInstructions` de la pregunta (y una línea en
+  `additionalInterviewInstructions` para que la haga temprano). Por eso lleva el tag
+  `Two Jobs or Separate Business` (Yes/No): si Alex no corta, igual queda la marca.
+- Vive en el template **v2** (`Vintti Hub - Screening obligatorio v2`). Para que aplique hay que
+  crear el template y repuntar `APRIORA_TEMPLATE_ID`. Las positions que ya existían no la
+  tienen.
+- **`since` en la pregunta**: `question_check` sólo la exige a positions con un `ok` en
+  `apriora_job_creations` desde esa fecha (`_alex_position_created_at()` →
+  `check_screening_questions(reports, created_at)`). A las viejas no se les exige, porque el
+  badge diría «borrala y recreala» sin motivo. **`since` tiene que ser el día en que se repunta
+  la env**: si se repunta otro día, hay que ajustarlo. Una pregunta que se agregue en el futuro
+  sigue el mismo patrón.
+
 ### Verificar que efectivamente las hizo
 
-`GET /opportunities/<id>/alex/question_check` cruza las 6 contra lo que se preguntó de verdad y
+`GET /opportunities/<id>/alex/question_check` cruza las obligatorias contra lo que se preguntó de verdad y
 lo pinta un badge en la pestaña **Pipeline** (`#apriora-question-check`, lo llena `pipeline.js`).
 Dos caminos de match, porque hay dos generaciones de positions:
 

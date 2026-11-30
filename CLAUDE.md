@@ -101,7 +101,7 @@ antes de tocar un módulo, leé su doc. Si cambiás una regla, actualizá el doc
 - Una dummy nunca le escribe a una persona real. Los filtros/operadores replican el doc de la owner.
 
 **Recruitment** (`recruitment.md`)
-- Las 6 preguntas de Apriora se definen sólo en `utils/alex.py::APRIORA_SCREENING_QUESTIONS`.
+- Las 7 preguntas de Apriora se definen sólo en `utils/alex.py::APRIORA_SCREENING_QUESTIONS`.
 - JD Review: el score lo calcula `compute_score()`, no el modelo. Si cambia el prompt del extractor, subir `EXTRACT_VERSION`.
 - Las métricas definen «contratado» por la fila en `hire_opportunity`, nunca por `opp_stage`.
 

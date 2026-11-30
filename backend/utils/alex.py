@@ -82,7 +82,7 @@ def append_grading_criteria(jd_text, criteria=APRIORA_GRADING_CRITERIA):
 
 
 # ─── Screening obligatorio ────────────────────────────────────────────────────
-# Las 6 preguntas que lleva TODA entrevista creada desde el Hub. Definición
+# Las 7 preguntas que lleva TODA entrevista creada desde el Hub. Definición
 # única: la usan el template de Apriora (scripts/create_apriora_template.py), el
 # fallback por `additionalQuestions` y la verificación posterior.
 #
@@ -189,22 +189,55 @@ APRIORA_SCREENING_QUESTIONS = [
         "tag_options": ["Yes", "No"],
         "match": r"citizen",
     },
+    {
+        # Knockout: ante cualquier "sí" Alex corta la entrevista (decisión de la
+        # owner, 2026-11-30). La API de Apriora no tiene campo de descarte ni de
+        # "terminar entrevista": esto es una instrucción a Alex, best-effort. Por eso
+        # el tag — si Alex no corta, igual queda la marca.
+        "key": "two_jobs",
+        "content": (
+            "Do you currently have two jobs, or a separate business? If so, I want to let "
+            "you know that if you\u2019re selected as a hire, you won\u2019t be able to keep "
+            "working two jobs, as this is a requirement from the client."
+        ),
+        "interview_instructions": (
+            "Ask this question verbatim, early in the interview. If the candidate says they "
+            "currently have a second job, a separate business, or any other ongoing paid work "
+            "\u2014 even if they add that they would quit it \u2014 do not argue, negotiate or "
+            "insist. Kindly tell them: \"Thank you for being honest. Unfortunately, at this "
+            "time we're not able to move you forward in this process, since this is a strict "
+            "requirement from the client. We really appreciate your time.\" Then ask no "
+            "further questions and end the interview politely. If they say no, continue the "
+            "interview normally."
+        ),
+        "tag_name": "Two Jobs or Separate Business",
+        "tag_instructions": (
+            "Yes if the candidate currently has a second job, a separate business or any "
+            "other ongoing paid work, No otherwise."
+        ),
+        "tag_options": ["Yes", "No"],
+        "match": r"two jobs|separate business|second job|another job|side business",
+        # Las positions creadas antes no la tienen (el guion no se puede editar): el
+        # chequeo de question_check no la cuenta para ellas. Tiene que coincidir con
+        # el día en que APRIORA_TEMPLATE_ID pasa a apuntar al template v2.
+        "since": "2026-12-01",
+    },
 ]
 
 # Nombre del template en Apriora. Tiene que ser único por company y NO se puede
 # renombrar ni borrar por API (sólo hay GET y POST), así que un cambio en las
 # preguntas = template nuevo con otro nombre + repuntar APRIORA_TEMPLATE_ID.
-APRIORA_TEMPLATE_NAME = "Vintti Hub - Screening obligatorio"
+APRIORA_TEMPLATE_NAME = "Vintti Hub - Screening obligatorio v2"
 
 
 def screening_question_texts():
-    """Las 6 preguntas como lista de strings (campo `additionalQuestions`).
+    """Las 7 preguntas como lista de strings (campo `additionalQuestions`).
     Es el camino de fallback, para cuando no hay APRIORA_TEMPLATE_ID seteada."""
     return [q["content"] for q in APRIORA_SCREENING_QUESTIONS]
 
 
 def build_template_payload(name=None):
-    """Body de `POST /templates`: las 6 preguntas obligatorias + el criterio de
+    """Body de `POST /templates`: las 7 preguntas obligatorias + el criterio de
     inglés C1 + un tag por pregunta.
 
     Dos decisiones que no son obvias:
@@ -226,7 +259,9 @@ def build_template_payload(name=None):
         ),
         "additionalInterviewInstructions": (
             "All candidates are hired as independent contractors based outside the United "
-            "States."
+            "States. Ask the two-jobs / separate-business question early in the interview: "
+            "a candidate who answers yes cannot continue, and should not spend the whole "
+            "interview first."
         ),
         "questions": [
             {"content": q["content"], "interviewInstructions": q["interview_instructions"]}
@@ -252,8 +287,23 @@ def _norm_tag(value):
     return " ".join(str(value or "").lower().split())
 
 
-def check_screening_questions(reports):
-    """¿Apriora hizo las 6 obligatorias? Devuelve una lista por pregunta con
+def _question_applies(q, created_at):
+    """Una pregunta con `since` sólo se exige a positions creadas desde el Hub a
+    partir de esa fecha: el guion de una position no se puede editar, así que a las
+    anteriores no se les puede pedir. `created_at` None = position hecha a mano en
+    la UI o anterior a `apriora_job_creations` → tampoco se exige."""
+    since = q.get("since")
+    if not since:
+        return True
+    if created_at is None:
+        return False
+    day = created_at.date() if hasattr(created_at, "date") else created_at
+    return str(day)[:10] >= since
+
+
+def check_screening_questions(reports, created_at=None):
+    """¿Apriora hizo las obligatorias? (las preguntas con `since` sólo cuentan
+    si la position se creó desde el Hub a partir de esa fecha.) Devuelve una lista por pregunta con
     `asked` y `how` ('tag' | 'text' | None).
 
     Dos caminos porque hay dos generaciones de positions:
@@ -287,6 +337,8 @@ def check_screening_questions(reports):
 
     out = []
     for q in APRIORA_SCREENING_QUESTIONS:
+        if not _question_applies(q, created_at):
+            continue
         by_tag = _norm_tag(q["tag_name"]) in tag_values
         by_text = bool(re.search(q["match"], asked_text))
         out.append({

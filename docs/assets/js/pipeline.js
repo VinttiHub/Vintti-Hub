@@ -1253,6 +1253,7 @@ document.getElementById('candidate-country').addEventListener('change', (e) => {
       other_processes: 'otros procesos',
       own_computer: 'computadora propia',
       us_citizen: 'ciudadanía de EE.UU.',
+      two_jobs: 'dos trabajos / negocio aparte',
     };
 
     const renderQuestionCheck = (d) => {

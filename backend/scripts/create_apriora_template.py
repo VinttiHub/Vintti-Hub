@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Crea en Apriora el interview guide template con las 6 preguntas obligatorias.
+"""Crea en Apriora el interview guide template con las 7 preguntas obligatorias.
 
 Por qué existe: el Hub venía mandando esas preguntas en `additionalQuestions` de
 `createJob`, y la doc de Apriora llama a ese campo "optional free-text questions

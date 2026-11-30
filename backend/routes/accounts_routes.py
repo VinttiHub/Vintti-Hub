@@ -3508,9 +3508,33 @@ def get_alex_create_status(opportunity_id):
     })
 
 
+def _alex_position_created_at(opportunity_id):
+    """Cuándo se creó OK la position desde el Hub (None si fue a mano o no hay
+    registro). Las preguntas agregadas después — las que tienen `since` en
+    APRIORA_SCREENING_QUESTIONS — no se exigen a positions anteriores: su guion
+    no se puede editar, y el badge diría «borrala y recreala» sin motivo."""
+    try:
+        conn = get_connection()
+        cursor = conn.cursor()
+        _ensure_apriora_creations_table(cursor)
+        cursor.execute(
+            "SELECT created_at FROM apriora_job_creations "
+            "WHERE opportunity_id = %s AND status = 'ok'",
+            (opportunity_id,),
+        )
+        row = cursor.fetchone()
+        conn.commit()
+        cursor.close()
+        conn.close()
+        return row[0] if row else None
+    except Exception as e:
+        logging.warning("question_check: created_at de opp %s falló: %s", opportunity_id, e)
+        return None
+
+
 @bp.route('/opportunities/<int:opportunity_id>/alex/question_check', methods=['GET'])
 def get_alex_question_check(opportunity_id):
-    """¿Apriora hizo las 6 preguntas obligatorias en esta búsqueda?
+    """¿Apriora hizo las preguntas obligatorias en esta búsqueda?
 
     Hace falta porque Apriora puede dropear una en silencio: la opp 792 quedó sin
     la de la computadora propia y las 10 entrevistas salieron así. Como no hay
@@ -3564,7 +3588,7 @@ def get_alex_question_check(opportunity_id):
         shared_cache.set(cache_key, out, _QCHECK_TTL_PENDING)
         return jsonify(out)
 
-    questions = check_screening_questions(reports)
+    questions = check_screening_questions(reports, _alex_position_created_at(opportunity_id))
     missing = [q for q in questions if not q["asked"]]
     out = {
         "opportunity_id": opportunity_id,
