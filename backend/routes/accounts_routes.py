@@ -3013,11 +3013,46 @@ def get_batches(opportunity_id):
     try:
         conn = get_connection()
         cursor = conn.cursor()
+        # sourcing_date = la última vez que la opp entró a Sourcing antes del batch:
+        # la más reciente entre el Start Date (1ª entrada) y las filas de `sourcing`
+        # (cada vuelta, popup «New sourcing»). Misma regla que «Batch delivery» del
+        # dashboard (batch_delivery_time_*), así los días calzan.
         cursor.execute("""
-            SELECT batch_id, batch_number, opportunity_id, presentation_date
-            FROM batch
-            WHERE opportunity_id = %s
-            ORDER BY batch_number ASC
+            WITH b AS (
+                SELECT batch_id, batch_number, opportunity_id, presentation_date,
+                       NULLIF(presentation_date::text, '')::date AS batch_d
+                FROM batch
+                WHERE opportunity_id = %s
+            ),
+            ref AS (
+                SELECT
+                    b.batch_id,
+                    st.start_d,
+                    (
+                        SELECT MAX(NULLIF(s.since_sourcing::text, '')::date)
+                        FROM sourcing s
+                        WHERE s.opportunity_id = b.opportunity_id
+                          AND NULLIF(s.since_sourcing::text, '')::date <= b.batch_d
+                    ) AS resourcing_d
+                FROM b
+                LEFT JOIN LATERAL (
+                    SELECT NULLIF(o.nda_signature_or_start_date::text, '')::date AS start_d
+                    FROM opportunity o
+                    WHERE o.opportunity_id = b.opportunity_id
+                ) st ON st.start_d <= b.batch_d
+            )
+            SELECT
+                b.batch_id, b.batch_number, b.opportunity_id, b.presentation_date,
+                to_char(GREATEST(r.start_d, r.resourcing_d), 'YYYY-MM-DD') AS sourcing_date,
+                CASE
+                    WHEN r.resourcing_d IS NOT NULL
+                     AND (r.start_d IS NULL OR r.resourcing_d > r.start_d) THEN 'sourcing'
+                    WHEN r.start_d IS NOT NULL THEN 'start_date'
+                END AS sourcing_source,
+                (b.batch_d - GREATEST(r.start_d, r.resourcing_d)) AS days_to_deliver
+            FROM b
+            LEFT JOIN ref r ON r.batch_id = b.batch_id
+            ORDER BY b.batch_number ASC
         """, (opportunity_id,))
         rows = cursor.fetchall()
         cols = [d[0] for d in cursor.description]

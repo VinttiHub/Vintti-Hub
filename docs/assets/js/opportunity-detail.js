@@ -2556,9 +2556,16 @@ async function loadPresentationTable(opportunityId) {
   tableBody.innerHTML = '';
 
   try {
-    const res = await fetch(`https://7m6mw95m8y.us-east-2.awsapprunner.com/opportunities/${opportunityId}/batches`);
+    const res = await fetch(`${API_BASE}/opportunities/${opportunityId}/batches`);
     const batches = await res.json();
     if (requestId !== presentationTableRequestId) return;
+
+    // dd/mm/yyyy, igual que el date picker de la columna de al lado.
+    const fmtDMY = (ymd) => {
+      if (!isYMD(ymd)) return '';
+      const [y, m, d] = ymd.split('-');
+      return `${d}/${m}/${y}`;
+    };
 
     batches
       .filter(b => b.presentation_date)
@@ -2570,12 +2577,36 @@ async function loadPresentationTable(opportunityId) {
         tdBatch.className = "col-narrow";
         tdBatch.textContent = `#${batch.batch_number}`;
 
+        // Sourcing started: la última vez que la opp entró a Sourcing antes de este
+        // batch (Start Date o una vuelta a Sourcing). La calcula el backend.
+        const tdSourcing = document.createElement("td");
+        tdSourcing.className = "sourcing-col";
+        const sourcingYmd = toYMD(batch.sourcing_date);
+        if (isYMD(sourcingYmd)) {
+          const dateEl = document.createElement("span");
+          dateEl.className = "sourcing-date";
+          dateEl.textContent = fmtDMY(sourcingYmd);
+          const tag = document.createElement("span");
+          const isBack = batch.sourcing_source === 'sourcing';
+          tag.className = `sourcing-tag ${isBack ? 'sourcing-tag--back' : 'sourcing-tag--start'}`;
+          tag.textContent = isBack ? 'Back to Sourcing' : 'Start date';
+          tag.title = isBack
+            ? 'The opportunity went back to Sourcing on this date'
+            : 'Start Date of the opportunity (first time in Sourcing)';
+          tdSourcing.append(dateEl, tag);
+        } else {
+          tdSourcing.textContent = '—';
+          tdSourcing.classList.add('is-missing');
+          tdSourcing.title = 'No sourcing date before this batch — check the Start Date';
+        }
+
         // Presentation Date
         const tdDate = document.createElement("td");
         const inputDate = document.createElement("input");
         inputDate.type = "date";
         inputDate.value = toYMD(batch.presentation_date);
         inputDate.addEventListener("blur", async () => {
+          if (toYMD(inputDate.value) === toYMD(batch.presentation_date)) return;
           const updated = { presentation_date: inputDate.value || null };
           await fetch(`https://7m6mw95m8y.us-east-2.awsapprunner.com/batches/${batch.batch_id}`, {
             method: 'PATCH',
@@ -2583,19 +2614,34 @@ async function loadPresentationTable(opportunityId) {
             body: JSON.stringify(updated)
           });
           logOpportunityDetailTrack('opp-details-batch-date-change');
-        const ymd = toYMD(inputDate.value);
-        const daysCell = tr.querySelector('td.time-col');
-        daysCell.textContent = daysSinceYMD(ymd);
+          // La fecha de sourcing que le toca puede cambiar: recalcular toda la tabla.
+          loadPresentationTable(opportunityId);
         });
         tdDate.appendChild(inputDate);
 
-        // Time (days)
+        // Days to deliver: sourcing started → presentation date.
+        const tdDeliver = document.createElement("td");
+        tdDeliver.className = "deliver-col";
+        const deliverDays = batch.days_to_deliver;
+        if (deliverDays == null || !Number.isFinite(Number(deliverDays))) {
+          tdDeliver.textContent = '—';
+          tdDeliver.title = 'No sourcing date before this batch — check the Start Date';
+        } else {
+          const n = Number(deliverDays);
+          tdDeliver.textContent = `${n} ${n === 1 ? 'day' : 'days'}`;
+          tdDeliver.title = `${n} ${n === 1 ? 'day' : 'days'} from Sourcing (${fmtDMY(sourcingYmd)}) to this batch`;
+        }
+
+        // Days since sent: presentation date → hoy (sube solo cada día).
         const tdTime = document.createElement("td");
         tdTime.className = "time-col";
-        tdTime.textContent = daysSinceYMD(toYMD(batch.presentation_date));
+        const since = daysSinceYMD(toYMD(batch.presentation_date));
+        tdTime.textContent = since === '—' ? since : `${since} ${since === '1' ? 'day' : 'days'} ago`;
 
         tr.appendChild(tdBatch);
+        tr.appendChild(tdSourcing);
         tr.appendChild(tdDate);
+        tr.appendChild(tdDeliver);
         tr.appendChild(tdTime);
         tableBody.appendChild(tr);
       });

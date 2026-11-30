@@ -3888,6 +3888,7 @@ input:checked + .slider::before {
 /* ===== Candidates: tabla linda ===== */
 .batch-table {
   margin: 0 0 1.5rem 0;
+  overflow-x: auto;               /* 5 columnas: en pantallas chicas scrollea */
 }
 
 .batch-table table {
@@ -3979,11 +3980,53 @@ input:checked + .slider::before {
   filter: saturate(1.1);
 }
 
-/* “Time” más compacto y centrado */
+/* “Days since sent” compacto, centrado y en gris: es contexto, no la métrica */
 .batch-table td.time-col,
 .batch-table th.time-col {
-  width: 120px;
+  width: 150px;
   text-align: center;
+}
+.batch-table td.time-col { color: #7a7191; }
+
+/* “Days to deliver”: la métrica de la tabla, se destaca */
+.batch-table td.deliver-col,
+.batch-table th.deliver-col {
+  width: 150px;
+  text-align: center;
+}
+.batch-table td.deliver-col {
+  font-weight: 700;
+  color: #6c38ff;
+}
+
+/* “Sourcing started”: fecha + etiqueta de dónde salió */
+.batch-table td.sourcing-col {
+  white-space: nowrap;
+}
+.batch-table td.sourcing-col.is-missing { color: #a49cb8; }
+.batch-table .sourcing-date { margin-right: 8px; }
+.batch-table .sourcing-tag {
+  display: inline-block;
+  padding: 2px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  vertical-align: middle;
+}
+.batch-table .sourcing-tag--start {
+  background: #f1ecfb;
+  color: #5b4a86;
+}
+.batch-table .sourcing-tag--back {
+  background: color-mix(in srgb, #4ba9ff 18%, #fff);
+  color: #0b5aa8;
+}
+
+.batch-table-note {
+  margin: 10px 4px 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: #7a7191;
 }
 
 /* Si tu tabla puede desbordar, envuélvela con scroll x suave */

@@ -25,7 +25,7 @@
   </style>
 
   <!-- ===== Styles ===== -->
-  <link rel="stylesheet" href="./assets/css/opportunity-detail.css?v=20261028-contact-via" />
+  <link rel="stylesheet" href="./assets/css/opportunity-detail.css?v=20261130-batch-sourcing" />
   <link rel="stylesheet" href="./assets/css/jd-review.css?v=20260925-7" />
   <link rel="stylesheet" href="./assets/css/opportunity-metrics.css?v=20260811-5" />
   <link rel="stylesheet" href="./assets/css/rich-comments.css" />
@@ -495,13 +495,20 @@
         <table>
           <thead>
             <tr>
-              <th>Batch #</th>
-              <th>Presentation Date</th>
-              <th>Time (days)</th>
+              <th class="col-narrow">Batch #</th>
+              <th class="sourcing-col" title="Latest time the opportunity entered Sourcing before this batch: the Start Date, or the date it went back to Sourcing">Sourcing started</th>
+              <th title="Date the batch was sent to the client">Presentation date</th>
+              <th class="deliver-col" title="Days from Sourcing started to the presentation date">Days to deliver</th>
+              <th class="time-col" title="Days from the presentation date to today">Days since sent</th>
             </tr>
           </thead>
           <tbody id="presentation-batch-table-body"><!-- rows injected dynamically --></tbody>
         </table>
+        <p class="batch-table-note">
+          <b>Days to deliver</b>: from the latest time the opportunity entered Sourcing to the batch date
+          (it resets every time the opportunity goes back to Sourcing).
+          <b>Days since sent</b>: from the batch date to today.
+        </p>
       </div>
 
       <!-- Batch detail cards -->
@@ -1146,7 +1153,7 @@
   <script src="./assets/js/rich-comment-box.js" defer></script>
   <script src="./assets/js/apriora-notifier.js?v=20260916-qcheck" defer></script>
   <script src="./assets/js/pipeline.js?v=20261130-two-jobs" defer></script>
-  <script src="./assets/js/opportunity-detail.js?v=20261026-cv-clip" defer></script>
+  <script src="./assets/js/opportunity-detail.js?v=20261130-batch-sourcing" defer></script>
   <script src="./assets/js/jd-review-opp.js?v=20260925-1" defer></script>
   <script src="./assets/js/opportunity-metrics.js?v=20260811-5" defer></script>
 
