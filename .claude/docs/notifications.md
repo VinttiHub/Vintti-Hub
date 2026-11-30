@@ -110,7 +110,10 @@ otra query: si no cuadran con el panel, se rompió uno de los dos).
   de envío (como el mensaje manual).
 - Cron `.github/workflows/weekly-sales-scores-slack.yml` → `POST /reminders/weekly_sales_scores/due`
   con `X-Audit-Token`. `?dry=1` devuelve el texto sin postear; `?force=1` postea una prueba
-  cualquier día sin tocar el log. Sólo lunes desde las 07:00 AR; un mensaje por semana lo
+  cualquier día sin tocar el log. Desde el lunes 07:00 AR; si GitHub no dispara el lunes (pasó el
+  2026-11-30: una sola corrida, a las 02:21 AR → `too_early`), sale con la primera corrida del martes
+  o miércoles (cron cada hora lun-mié; del jueves en adelante `too_late`). Fecha y W del encabezado
+  son las del lunes aunque salga después. Un mensaje por semana lo
   garantiza `weekly_sales_scores_log` (autocreada, PK `week_start`), reclamada antes de postear y
   soltada si Slack falla.
 - Canal `C09C4C6RHNK` (hardcodeado, definitivo desde el 2026-11-27; antes el de prueba `C0C0UQ7SYBW`). El bot tiene que estar invitado.

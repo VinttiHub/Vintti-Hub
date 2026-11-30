@@ -4,13 +4,13 @@ name: Weekly Sales Scores Slack
 # anterior, Top Bookers del mes y NextGen vs VinttiKids. Mismos datos que el panel
 # «SQLs by BDR» de Prospecting.
 #
-# Corre CADA HORA los lunes (y las primeras horas UTC del martes = lunes a la noche en
-# Argentina) por el atraso de GitHub. El endpoint postea UNA sola vez por semana
-# (tabla weekly_sales_scores_log) y solo desde las 07:00 hora Argentina.
+# Corre CADA HORA de lunes a miércoles (UTC) por el atraso de GitHub: el lunes 30-nov-2026
+# sólo disparó una corrida, a las 02:21 AR, y el mensaje no salió. El endpoint postea UNA
+# sola vez por semana (tabla weekly_sales_scores_log), desde el lunes 07:00 hora Argentina
+# y, si el lunes no llegó ninguna corrida, el martes o el miércoles.
 on:
   schedule:
-    - cron: "0 * * * 1"
-    - cron: "0 0-2 * * 2"
+    - cron: "0 * * * 1-3"
   workflow_dispatch:
     inputs:
       dry:

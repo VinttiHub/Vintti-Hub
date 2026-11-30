@@ -9,8 +9,10 @@ el que cambió es uno de los dos: nunca contar SQLs con otra query acá.
   - Monthly Recap = del día 1 del mes del domingo anterior hasta ese domingo:
                     Top Bookers con medallas y NextGen vs VinttiKids (`panels.TEAMS`).
 
-El cron pega cada hora los lunes; `weekly_sales_scores_log` (una fila por semana
-resumida) garantiza un solo mensaje. `force` manda una prueba cualquier día sin tocar
+El cron pega cada hora de lunes a miércoles: sale con la primera corrida desde el lunes
+07:00 AR y, si GitHub se salteó el lunes, el martes o miércoles (del jueves en adelante,
+`too_late`). `weekly_sales_scores_log` (una fila por semana resumida) garantiza un solo
+mensaje. `force` manda una prueba cualquier día sin tocar
 el log.
 
 Canal hardcodeado, mismo criterio que stale_opps_slack.py.
@@ -33,6 +35,10 @@ from utils.hubspot_waiting_alert import today_ar
 # El bot tiene que estar invitado al canal.
 SLACK_CHANNEL_ID = "C09C4C6RHNK"
 SEND_FROM_HOUR_AR = 7
+# Último día (weekday) en que una corrida atrasada todavía manda el recap: GitHub a veces no
+# dispara ninguna corrida del lunes (30-nov-2026: sólo una, a las 02:21 AR). Mar/mié lo
+# recuperan; del jueves en adelante el recap ya es viejo y no sale.
+CATCH_UP_UNTIL_WEEKDAY = 2  # miércoles
 MEDALS = (":first_place_medal:", ":second_place_medal:", ":third_place_medal:")
 TEAM_LABELS = (("nextgen", "NextGen"), ("vinttikids", "VinttiKids"))
 MESES = ("enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto",
@@ -103,8 +109,10 @@ PART_SEP = "\n\u2063PART\u2063\n"
 
 def build_text(hoy: date, week_rows: List[Dict[str, Any]], month_rows: List[Dict[str, Any]],
                per: Dict[str, date]) -> str:
-    iso_week = hoy.isocalendar()[1]  # como el mensaje manual: W46 = lunes 9-nov
-    parts = [f":bar_chart: *WEEKLY SALES SCORES — W{iso_week} | {hoy.day} de {MESES[hoy.month - 1]}*"]
+    # Fecha y W = el lunes de esta semana, aunque una corrida atrasada lo mande mar/mié.
+    lunes = per["week_to"] + timedelta(days=1)
+    iso_week = lunes.isocalendar()[1]  # como el mensaje manual: W46 = lunes 9-nov
+    parts = [f":bar_chart: *WEEKLY SALES SCORES — W{iso_week} | {lunes.day} de {MESES[lunes.month - 1]}*"]
 
     weekly = [f"*Weekly Recap — {len(week_rows)} SQLs*"]
     if week_rows:
@@ -197,10 +205,10 @@ def run_weekly_sales_scores(dry_run: bool = False, force: bool = False,
         result["status"] = "dry_run"
         return result
     if not force:
-        if hoy.weekday() != 0:
-            result["status"] = "not_monday"
+        if hoy.weekday() > CATCH_UP_UNTIL_WEEKDAY:
+            result["status"] = "too_late"
             return result
-        if hora_ar < SEND_FROM_HOUR_AR:
+        if hoy.weekday() == 0 and hora_ar < SEND_FROM_HOUR_AR:
             result["status"] = "too_early"
             return result
         # Se reclama la semana ANTES de postear: dos corridas solapadas no duplican.
