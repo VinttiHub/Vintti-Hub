@@ -51,6 +51,10 @@
   color: #4b5c7a;
 }
 
+.submitted-card .btn {
+  margin-top: 20px;
+}
+
 .submitted-badge {
   display: inline-flex;
   align-items: center;

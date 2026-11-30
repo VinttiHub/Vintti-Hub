@@ -220,6 +220,16 @@ Toda la lógica vive en `backend/utils/second_interview_refs.py`.
 - Modo prueba: `TEST_ONLY_RECIPIENT` en el módulo (hoy `None` = producción). Con un email ahí,
   todo va sólo a esa dirección con `[TEST]` en el asunto y un aviso de a quién habría ido.
 
+## Formulario público de referencias: se pueden corregir
+
+`docs/reference-request.html` (link «Open form →» del box References) **siempre muestra
+precargada toda referencia ya guardada**, para poder corregirla y reenviarla. Reenviar una la
+reemplaza (`_merge_reference_payload`) y vuelve a mandar el mail de aviso. Si ya hay una
+guardada, la card vacía es opcional hasta que se escribe algo en ella: el backend rechaza una
+referencia a medias y acepta una vacía. Después de enviar, el botón «Edit references» del
+cartel «Submitted» reabre el formulario precargado. Antes, con sólo la 1 cargada, el
+formulario la escondía y no había forma de editarla (2026-11-30).
+
 ## Mails de referencias: Lara sólo recibe el de las dos
 
 En los dos circuitos (datos de contacto que carga el candidato →

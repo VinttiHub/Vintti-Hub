@@ -29,8 +29,22 @@ const API_BASE =
     });
   }
 
-  function isReferenceComplete(refs = {}, idx) {
-    return getReferenceFieldNames(idx).every((field) => String(refs[field] || '').trim());
+  // True when the saved context already holds a reference. In that mode an
+  // empty card is optional (so the other one can be fixed and resent alone) and
+  // becomes required the moment someone types into it: the backend rejects a
+  // half-filled reference but accepts an empty one.
+  let hasSavedReference = false;
+
+  function hasAnyValue(idx) {
+    return getReferenceFieldNames(idx).some((field) => String(form.elements[field]?.value || '').trim());
+  }
+
+  function syncRequired() {
+    if (!hasSavedReference) return;
+    [1, 2].forEach((idx) => {
+      const card = idx === 1 ? referenceCard1 : referenceCard2;
+      setReferenceRequired(idx, Boolean(card && !card.hidden && hasAnyValue(idx)));
+    });
   }
 
   function toggleReference2(isVisible) {
@@ -40,36 +54,21 @@ const API_BASE =
       addAnotherWrap.hidden = isVisible;
       addAnotherWrap.style.display = isVisible ? 'none' : '';
     }
+    syncRequired();
   }
 
+  // A reference already on file is always shown, prefilled and editable:
+  // hiding it (as this used to) left no way to fix a typo in it.
   function applyReferenceLayout(context = {}) {
     const refs = context.references || {};
-    const ref1Complete = isReferenceComplete(refs, 1);
-    const ref2Complete = isReferenceComplete(refs, 2);
-    const nextSlot = Number(context.next_reference_slot) || (ref1Complete ? 2 : 1);
-
-    setReferenceRequired(1, !ref1Complete || nextSlot === 1);
-
-    if (!ref1Complete && !ref2Complete) {
-      if (referenceCard1) referenceCard1.hidden = false;
-      toggleReference2(false);
-      return;
-    }
-
-    if (ref1Complete && !ref2Complete) {
-      if (referenceCard1) referenceCard1.hidden = true;
-      toggleReference2(true);
-      return;
-    }
-
-    if (!ref1Complete && ref2Complete) {
-      if (referenceCard1) referenceCard1.hidden = false;
-      toggleReference2(false);
-      return;
-    }
+    const ref1Saved = getReferenceFieldNames(1).some((field) => String(refs[field] || '').trim());
+    const ref2Saved = getReferenceFieldNames(2).some((field) => String(refs[field] || '').trim());
+    hasSavedReference = ref1Saved || ref2Saved;
 
     if (referenceCard1) referenceCard1.hidden = false;
-    toggleReference2(true);
+    setReferenceRequired(1, true);
+    toggleReference2(hasSavedReference);
+    syncRequired();
   }
 
   function qs(name) {
@@ -94,11 +93,15 @@ const API_BASE =
     if (reviewRef2) reviewRef2.textContent = form.elements.reference_2_name.value || '—';
   }
 
+  function setFormDisabled(disabled) {
+    Array.from(form.elements || []).forEach((element) => {
+      element.disabled = disabled;
+    });
+  }
+
   function showSubmittedOverlay() {
     if (submittedOverlay) submittedOverlay.classList.remove('hidden');
-    Array.from(form.elements || []).forEach((element) => {
-      element.disabled = true;
-    });
+    setFormDisabled(true);
   }
 
   async function loadContext() {
@@ -168,7 +171,10 @@ const API_BASE =
   form.prepend(successBox);
 
   let currentContext = null;
-  form.addEventListener('input', () => updateReview(currentContext || {}));
+  form.addEventListener('input', () => {
+    syncRequired();
+    updateReview(currentContext || {});
+  });
   form.addEventListener('submit', (event) => {
     event.preventDefault();
     submitReferences(currentContext || {}).catch(console.error);
@@ -176,6 +182,14 @@ const API_BASE =
 
   document.getElementById('btnClear')?.addEventListener('click', async () => {
     form.reset();
+    currentContext = await loadContext();
+  });
+
+  // Reopen the form after submitting, prefilled with what was saved.
+  document.getElementById('btnEditReferences')?.addEventListener('click', async () => {
+    form.reset();
+    setFormDisabled(false);
+    if (submittedOverlay) submittedOverlay.classList.add('hidden');
     currentContext = await loadContext();
   });
 
