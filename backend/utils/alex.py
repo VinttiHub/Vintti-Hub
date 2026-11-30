@@ -220,7 +220,7 @@ APRIORA_SCREENING_QUESTIONS = [
         # Las positions creadas antes no la tienen (el guion no se puede editar): el
         # chequeo de question_check no la cuenta para ellas. Tiene que coincidir con
         # el día en que APRIORA_TEMPLATE_ID pasa a apuntar al template v2.
-        "since": "2026-12-01",
+        "since": "2026-11-30",
     },
 ]
 

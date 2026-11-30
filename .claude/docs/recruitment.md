@@ -45,7 +45,7 @@ Tres cosas que no son obvias:
   pondría en cero las preguntas del rol que Apriora genera desde la JD, que son el grueso de la
   entrevista.
 
-### La 7ª: dos trabajos / negocio aparte (knockout, desde 2026-12)
+### La 7ª: dos trabajos / negocio aparte (knockout, desde 2026-11-30)
 
 `two_jobs` pregunta si el candidato tiene dos trabajos o un negocio aparte. **Ante cualquier sí**
 (aunque diga que lo dejaría), Alex le dice con amabilidad que por ahora no puede seguir en el
