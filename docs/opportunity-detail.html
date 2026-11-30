@@ -25,7 +25,7 @@
   </style>
 
   <!-- ===== Styles ===== -->
-  <link rel="stylesheet" href="./assets/css/opportunity-detail.css?v=20261130-batch-sourcing" />
+  <link rel="stylesheet" href="./assets/css/opportunity-detail.css?v=20261130-batch-collapse" />
   <link rel="stylesheet" href="./assets/css/jd-review.css?v=20260925-7" />
   <link rel="stylesheet" href="./assets/css/opportunity-metrics.css?v=20260811-5" />
   <link rel="stylesheet" href="./assets/css/rich-comments.css" />
@@ -490,7 +490,9 @@
         </div>
       </div>
 
-      <!-- Batches table -->
+      <!-- Batches table (cerrada por defecto; se abre con click) -->
+      <details class="batch-table-toggle">
+      <summary>Batch timeline <span id="batch-table-count" class="batch-table-count"></span></summary>
       <div class="batch-table">
         <table>
           <thead>
@@ -510,6 +512,7 @@
           <b>Days since sent</b>: from the batch date to today.
         </p>
       </div>
+      </details>
 
       <!-- Batch detail cards -->
       <div class="batch-detail" id="batch-detail-container"><!-- batch boxes injected dynamically --></div>
@@ -1153,7 +1156,7 @@
   <script src="./assets/js/rich-comment-box.js" defer></script>
   <script src="./assets/js/apriora-notifier.js?v=20260916-qcheck" defer></script>
   <script src="./assets/js/pipeline.js?v=20261130-two-jobs" defer></script>
-  <script src="./assets/js/opportunity-detail.js?v=20261130-batch-sourcing" defer></script>
+  <script src="./assets/js/opportunity-detail.js?v=20261130-batch-collapse" defer></script>
   <script src="./assets/js/jd-review-opp.js?v=20260925-1" defer></script>
   <script src="./assets/js/opportunity-metrics.js?v=20260811-5" defer></script>
 

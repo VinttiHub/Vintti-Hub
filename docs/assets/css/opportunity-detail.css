@@ -3885,6 +3885,35 @@ input:checked + .slider::before {
 @media (min-width: 1440px){
   :root{ --col-w: clamp(340px, 32vw, 520px); }
 }
+/* ===== Candidates: tabla de batches plegable (cerrada por defecto) ===== */
+.batch-table-toggle { margin: 0 0 1.25rem 0; }
+.batch-table-toggle > summary {
+  list-style: none;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 600;
+  color: #1f2937;
+  padding: 6px 0;
+  user-select: none;
+}
+.batch-table-toggle > summary::-webkit-details-marker { display: none; }
+.batch-table-toggle > summary::before {
+  content: '';
+  width: 7px; height: 7px;
+  border-right: 2px solid currentColor;
+  border-bottom: 2px solid currentColor;
+  transform: rotate(-45deg);
+  transition: transform .15s ease;
+  margin-right: 2px;
+}
+.batch-table-toggle[open] > summary::before { transform: rotate(45deg); }
+.batch-table-toggle > summary:hover { color: #6c38ff; }
+.batch-table-count { font-weight: 400; color: #6b7280; }
+.batch-table-toggle[open] > summary { margin-bottom: 10px; }
+
 /* ===== Candidates: tabla linda ===== */
 .batch-table {
   margin: 0 0 1.5rem 0;

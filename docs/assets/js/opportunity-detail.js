@@ -2646,6 +2646,13 @@ async function loadPresentationTable(opportunityId) {
         tableBody.appendChild(tr);
       });
 
+    // Contador en el summary del <details>: se ve cuántos hay sin abrir la tabla.
+    const countEl = document.getElementById('batch-table-count');
+    if (countEl) {
+      const n = tableBody.children.length;
+      countEl.textContent = n ? `· ${n} batch${n === 1 ? '' : 'es'}` : '';
+    }
+
   } catch (err) {
     console.error("❌ Error loading batches for presentation table:", err);
   }
