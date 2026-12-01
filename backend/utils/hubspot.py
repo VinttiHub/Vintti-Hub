@@ -1,4 +1,5 @@
 import os
+import re
 import time
 from datetime import datetime, timezone
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
@@ -103,6 +104,23 @@ class HubSpotClient:
     def update_company(self, company_id, properties):
         """PATCH de propiedades de una empresa. Scope `crm.objects.companies.write`."""
         return self._update_object("companies", company_id, properties)
+
+    def create_contact(self, properties):
+        """Crea un contacto. Scope `crm.objects.contacts.write`. Devuelve (id, creado).
+
+        HubSpot no deja dos contactos con el mismo email: si ya existe contesta 409 con
+        «Existing ID: <id>» y se devuelve ese id con creado=False. Eso hace seguro el
+        reintento de `_request` ante un 5xx: el segundo POST cae en el 409 y adopta el
+        primero en vez de duplicar. El que llama tiene que haber buscado por email antes."""
+        props = {k: v for k, v in (properties or {}).items() if v is not None}
+        try:
+            payload = self._request("POST", "/crm/v3/objects/contacts", json={"properties": props})
+        except HubSpotError as exc:
+            m = re.search(r"Existing ID:\s*(\d+)", str(exc))
+            if " 409 " in str(exc) and m:
+                return m.group(1), False
+            raise
+        return str(payload.get("id")), True
 
     def _update_object(self, object_type, object_id, properties):
         if not object_id:
@@ -302,6 +320,26 @@ class HubSpotClient:
         payload = self._request("GET", "/crm/v3/objects/deals", params=params)
         nxt = ((payload.get("paging") or {}).get("next") or {}).get("after")
         return payload.get("results", []), nxt
+
+    def batch_read(self, object_type, ids, properties, id_property=None):
+        """Lista de registros vía `POST /crm/v3/objects/<type>/batch/read` (100 por llamada).
+        Es un POST pero SÓLO LEE. Con `id_property="email"` los `ids` son mails (contactos).
+        Los que no existen (borrados, fusionados) no vuelven: HubSpot contesta 207 con
+        `errors` y `results` sólo con los encontrados. Lo usa `prospecting/hubspot_compare.py`."""
+        out = []
+        ids = [str(i) for i in ids if i not in (None, "")]
+        for i in range(0, len(ids), 100):
+            body = {"inputs": [{"id": c} for c in ids[i:i + 100]], "properties": list(properties)}
+            if id_property:
+                body["idProperty"] = id_property
+            try:
+                payload = self._request("POST", f"/crm/v3/objects/{object_type}/batch/read", json=body)
+            except HubSpotError as exc:
+                if " 404 " in str(exc):  # ninguno del lote existe
+                    continue
+                raise
+            out.extend(payload.get("results", []))
+        return out
 
     def batch_associations(self, from_type, to_type, ids):
         """{id: [(to_id, es_primaria)]} vía la API v4 en lote (100 por llamada). El search no

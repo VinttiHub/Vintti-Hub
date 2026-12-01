@@ -5507,6 +5507,13 @@ def check_hubspot_push_scope():
         puede = probe.status_code == 404
         if probe.status_code not in (403, 404):
             logging.warning("probe de escritura devolvio %s: %s", probe.status_code, probe.text[:200])
+        # Lo mismo para contactos (envío Hub -> HubSpot para Marketing, 2026-12-01).
+        probe_c = _requests.patch(
+            "https://api.hubapi.com/crm/v3/objects/contacts/1",
+            headers={"Authorization": "Bearer %s" % token, "Content-Type": "application/json"},
+            json={"properties": {"firstname": "permission probe"}}, timeout=20,
+        )
+        puede_contactos = probe_c.status_code == 404
 
         # Los scopes son informativos y pueden no estar disponibles.
         info = {}
@@ -5525,6 +5532,8 @@ def check_hubspot_push_scope():
             "app_id": info.get("appId"),
             "puede_escribir_deals": puede,
             "probe_status": probe.status_code,
+            "puede_escribir_contactos": puede_contactos,
+            "probe_contactos_status": probe_c.status_code,
             "scopes": sorted(info.get("scopes") or []) or None,
             "push_habilitado": _push_enabled(),
             # Si el push esta apagado pero hay una env con el nombre casi bien, eso

@@ -245,8 +245,12 @@ def find_existing(cur, items: list[dict]) -> None:
     """`existing` = fila de prospect_contacts por id de HubSpot, si no por email;
     `waiting` = fila pendiente de la bandeja con ese id de HubSpot."""
     ids = [it["hs_id"] for it in items]
-    cur.execute("SELECT * FROM prospect_contacts WHERE hubspot_contact_id = ANY(%s) AND NOT is_dummy", (ids,))
-    by_id = {r["hubspot_contact_id"]: dict(r) for r in cur.fetchall()}
+    # Por id SIN filtrar dummies (2026-12-01): un contacto de prueba marcado como dummy en el Hub
+    # que HubSpot vuelve a tocar tiene que encontrarse (y quedar dummy), no recrearse como real.
+    cur.execute("SELECT * FROM prospect_contacts WHERE hubspot_contact_id = ANY(%s) ORDER BY is_dummy, id", (ids,))
+    by_id = {}
+    for r in cur.fetchall():
+        by_id.setdefault(r["hubspot_contact_id"], dict(r))  # el real primero, si hubiera los dos
     emails = sorted({it["email"].lower() for it in items if it.get("email") and it["hs_id"] not in by_id})
     by_email = {}
     if emails:

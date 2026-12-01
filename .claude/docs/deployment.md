@@ -37,6 +37,7 @@ No test suite is wired up in either frontend or backend.
 | `weekly-dashboard-audit.yml` | lunes 11:00 | `POST /dashboards/audit/run` |
 | `hubspot-opportunity-sync.yml` | cada 30 min | `POST /hubspot/sync/opportunities` + push |
 | `prospecting-hubspot-sync.yml` | cada 30 min | sync de empresas, contactos y negocios |
+| `hubspot-contacts-push.yml` | manual (schedule comentado) | `POST /prospecting/hubspot/contacts/push`: contactos Hub → HubSpot para Marketing |
 | `prospecting-workflows.yml` | :15 cada hora | `tick()` del motor de workflows |
 | `sheet-applicants-import.yml` | cada 15 min | `POST /sheets/candidates/import` |
 | `second-interview-references.yml` | cada hora | `POST /reminders/second_interview_refs/due` |

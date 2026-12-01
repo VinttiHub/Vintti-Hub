@@ -617,8 +617,54 @@ Cuando la owner diga **«prendé el interruptor» / «apagamos HubSpot»**, hace
 6. Los workflows de Prospecting que dependían de cambios que llegaban de HubSpot pasan a
    dispararse sólo por cambios en el Hub (no hay que tocar nada, sólo avisarle a la owner).
 
-Pendiente de decisión (2026-11-04): en `deals.HUB_TO_DEAL_STAGE`, una opp en **Stop** manda el
-negocio a Closed Lost. Probablemente no corresponde (Stop es pausa) y explica parte de la
-diferencia de Closed Lost entre el Hub (328) y HubSpot (267); la otra parte son opps Closed Lost
-anteriores al 2026-10-07 que nunca se empujaron a HubSpot (ahí el Hub tiene razón). Preguntar
-antes de cambiarlo.
+**Stop NO es Closed Lost** (decisión de la owner, 2026-12-01): Stop es una pausa. `deals.HUB_TO_DEAL_STAGE`
+no tiene `stop`, así que el negocio queda en su etapa y `copy_closing_values()` no le copia motivos de
+pérdida. El push de opps tampoco lo manda (`hubspot_push.is_closed_lost` sólo mira «closed lost»).
+
+## Hub → HubSpot para Marketing (desde 2026-12-01)
+
+Ventas ya no usa HubSpot. La owner decidió **no apagarlo**: contactos (+ Lead Life) y negocios
+viajan Hub → HubSpot porque Marketing los usa y los dashboards de marketing/funnel siguen leyendo
+HubSpot en vivo. Esto reemplaza el paso 4 del «interruptor» (el push NO se apaga). Plan por fases:
+1) chequeo read-only, 2) push de contactos, 3) push de negocios.
+
+**Chequeo (read-only)**: `python scripts/compare_hub_hubspot.py --out <carpeta>` →
+`prospecting/hubspot_compare.py`. Pasa cada registro de HubSpot por el mismo mapeo del sync
+entrante (`ContactMapping` / `DealMapping`) y compara en el idioma del Hub. Usa
+`HubSpotClient.batch_read()` (POST pero sólo lee; con `idProperty=email` para los no atados).
+Un owner que ya no es BDR activo se compara por su email (`OwnerResolver.describe`), si no
+aparecía como «HubSpot vacío». Primera corrida (2026-12-01): 8.819 contactos, 7.453 al día;
+603 negocios, 270 al día, 18 faltan.
+
+Decisiones para el envío (2026-12-01): **un campo vacío en el Hub no borra nada en HubSpot**
+(si no, se perdían 1.186 Contact Owners de BDRs que ya no están en el Hub); Stop no cierra el negocio.
+
+### Envío de contactos Hub → HubSpot (`prospecting/hubspot_contacts_push.py`)
+`POST /prospecting/hubspot/contacts/push` (`X-Audit-Token` o admin; `?dry=1`, `?contact_id=`,
+`?limit=`) y `scripts/push_contacts_to_hubspot.py`. Workflow `hubspot-contacts-push.yml`, por
+ahora **sólo manual** (el schedule está comentado).
+- Mira los contactos con `updated_at > hubspot_pushed_at` (o nunca enviados). Columnas propias en
+  `_ensure_contact_push_columns()`, que corre **sólo en corridas reales** (en seco no hay DDL).
+- Lee el contacto de HubSpot (`batch_read`, por id y después por email) y PATCHea **sólo los campos
+  que difieren y que el Hub tiene con valor**. Sin id: si el email existe, lo ata; si no, lo crea.
+  `create_contact` adopta el id del 409 («Existing ID»), así un reintento no duplica.
+- Owner: sólo si el email es un owner **activo** de HubSpot; si no, va a `rechazados`. Las opciones
+  que HubSpot no tiene (p. ej. «Blacklist» en MQL (AE) Lost Reason) también.
+- Nunca `marketing_contact_status`, dummies, @vintti.com ni contactos sin email.
+- Doble llave: sin `HUBSPOT_CONTACT_PUSH_ENABLED=true` corre en seco aunque se pida real
+  (`forzado_en_seco`). Además necesita el scope `crm.objects.contacts.write`:
+  `GET /hubspot/push/scope` → `puede_escribir_contactos`. Un 403 corta la corrida (`sin_scope`).
+- Ojo: crear o cambiar Lead Life en HubSpot puede inscribir al contacto en workflows de Marketing
+  que mandan mails. Revisarlos con Marketing antes de prender el cron.
+
+**Ajustes del 2026-12-01 (pedido de la owner, antes de prender el envío):**
+- `CONTACT_FILL_ONLY` / `DEAL_FILL_ONLY` (`hubspot_compare.py`): Date of Meeting Scheduled, Meeting
+  Date & Time, Company name y Close date **sólo rellenan**. HubSpot tiene la PRIMERA reunión y el
+  Hub la última; los dashboards anclan el MQL en esa fecha.
+- `_same_key()`: mayúsculas y http/https/www/barra final no son diferencia.
+- Contacto con id de HubSpot inexistente y email que tampoco está → `revisar`, no se recrea.
+- 16 contactos y 13 negocios de prueba marcados dummy (`scripts/mark_test_records_dummy.py`, lista
+  explícita). `hubspot_contacts.find_existing` ahora busca por id **incluyendo dummies**: si no, el
+  sync entrante recrearía como real un contacto de prueba que HubSpot vuelve a tocar.
+- `scripts/backfill_deal_channels_from_hubspot.py --apply` (corrido): Origin/Conversion Channel de
+  HubSpot a los ~118 negocios del Hub que los tenían vacíos. Directo a `props`, sin prop_sync.

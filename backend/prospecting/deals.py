@@ -956,7 +956,8 @@ HUB_TO_DEAL_STAGE = {
     "signed": "signed",
     "close win": "closed_won",
     "closed lost": CLOSED_LOST,
-    "stop": CLOSED_LOST,
+    # «stop» NO está a propósito (decisión de la owner, 2026-12-01): Stop es una pausa, no una
+    # pérdida. El negocio queda en la etapa en la que estaba y no recibe motivos de pérdida.
 }
 
 
@@ -1004,7 +1005,7 @@ def copy_closing_values(cur, deal_id: int) -> int:
             if key == "role_hired" and deal.get(key) not in (None, ""):
                 continue
             patch[key] = v
-    elif stage in ("closed lost", "stop"):
+    elif stage == "closed lost":
         motivo = str(r.get("motive_close_lost") or "").strip()
         hit = next((o for o in LOST_REASONS if o.lower().replace("’", "'") == motivo.lower().replace("’", "'")
                     or o.lower().replace("'", "") == motivo.lower().replace("'", "")), None)
@@ -1131,7 +1132,7 @@ def reflect(cur, deal_ids: list[int] | None = None, pipeline: str | None = None,
         cur.execute(
             f"""
             SELECT d.id FROM prospect_deals d JOIN opportunity o ON o.opportunity_id = d.opportunity_id
-             WHERE LOWER(BTRIM(o.opp_stage)) IN ('signed', 'close win', 'closed lost', 'stop'){scope}
+             WHERE LOWER(BTRIM(o.opp_stage)) IN ('signed', 'close win', 'closed lost'){scope}
             """,
             params,
         )

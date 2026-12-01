@@ -1,0 +1,48 @@
+name: HubSpot contacts push (Hub -> HubSpot)
+
+# Contactos del Hub -> HubSpot para Marketing (2026-12-01). Ver
+# backend/prospecting/hubspot_contacts_push.py y .claude/docs/hubspot.md.
+# Sólo manda lo que difiere; un vacío del Hub no borra nada en HubSpot.
+#
+# Por ahora SÓLO manual (workflow_dispatch). Para prenderlo:
+#   1. scope crm.objects.contacts.write en la app privada (GET /hubspot/push/scope ->
+#      puede_escribir_contactos: true),
+#   2. HUBSPOT_CONTACT_PUSH_ENABLED=true en App Runner,
+#   3. descomentar el schedule de abajo.
+# Sin la env el endpoint corre en seco (forzado_en_seco) aunque se lo llame.
+on:
+  # schedule:
+  #   - cron: "15,45 * * * *"
+  workflow_dispatch:
+    inputs:
+      dry:
+        description: "En seco (1) o real (0)"
+        default: "1"
+
+concurrency:
+  group: hubspot-contacts-push
+  cancel-in-progress: false
+
+jobs:
+  push:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Mandar contactos a HubSpot
+        run: |
+          set -uo pipefail
+          dry="${{ github.event.inputs.dry || '0' }}"
+          code=$(curl -sS -o push.json -w "%{http_code}" -X POST \
+            --retry 2 --retry-delay 15 \
+            -H "Content-Type: application/json" \
+            -H "X-Audit-Token: ${{ secrets.DASHBOARD_AUDIT_TOKEN }}" \
+            -d "{}" \
+            "https://7m6mw95m8y.us-east-2.awsapprunner.com/prospecting/hubspot/contacts/push?dry=${dry}")
+          cat push.json; echo
+          if [ "$code" != "200" ]; then
+            echo "::error::El envío devolvió HTTP $code"
+            exit 1
+          fi
+          if grep -q '"sin_scope"' push.json; then
+            echo "::error::Falta crm.objects.contacts.write en la app privada de HubSpot."
+            exit 1
+          fi
