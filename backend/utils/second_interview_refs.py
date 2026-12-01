@@ -25,7 +25,9 @@ from typing import Any, Dict, List, Optional
 
 from psycopg2.extras import RealDictCursor
 
+from daily_digest.people import slack_id
 from db import get_connection
+from utils import slack
 from utils.hubspot_waiting_alert import alerta_en_pausa
 from utils.transactional_email import email_detail_table, email_shell, post_transactional_email
 
@@ -39,6 +41,12 @@ AGOSTINA_EMAIL = "agostina@vintti.com"
 # RECIPIENTS del auditor.
 TEST_ONLY_RECIPIENT: Optional[str] = None
 HUB_BASE = "https://vinttihub.vintti.com"
+
+# Aviso por Slack (además del mail), con @mención a la recruiter y a Agostina.
+# Sale con cada mail que sale bien (primero + recordatorios de 24 h). Canal
+# "Sales & Opps", definitivo desde el 2026-12-01 (antes, el de prueba C0C0UQ7SYBW).
+# Hardcodeado, mismo criterio que sourcing_slack.py.
+SLACK_CHANNEL_ID = "C07GZ8RQWF3"
 
 _schema_ready = False
 
@@ -94,6 +102,7 @@ def _fetch_context(cur, opportunity_id: int, candidate_id: int) -> Optional[Dict
     cur.execute(
         """
         SELECT oc.stage_pipeline,
+               o.opportunity_id,
                o.opp_position_name,
                o.opp_hr_lead,
                a.client_name,
@@ -160,6 +169,66 @@ def _email(ctx: Dict[str, Any], candidate_id: int, is_first: bool):
     return subject, email_shell(intro, detail)
 
 
+def _slack_person(cur, email: Optional[str]) -> str:
+    email = (email or "").strip().lower()
+    if "@" not in email:
+        return "_sin recruiter asignada_"
+    cur.execute(
+        "SELECT user_name FROM users WHERE LOWER(TRIM(email_vintti)) = %s LIMIT 1",
+        (email,),
+    )
+    row = cur.fetchone()
+    name = (row or {}).get("user_name") or email
+    return slack.mention(slack_id(email), name)
+
+
+def _slack_blocks(cur, ctx: Dict[str, Any], candidate_id: int, is_first: bool):
+    candidate = ctx.get("candidate_name") or "Candidato"
+    label = f"{ctx.get('client_name') or 'Sin cliente'} — {ctx.get('opp_position_name') or 'Sin puesto'}"
+    cand_url = f"{HUB_BASE}/candidate-details.html?id={candidate_id}"
+    opp_url = f"{HUB_BASE}/opportunity-detail.html?id={ctx.get('opportunity_id')}"
+    prefix = "" if is_first else "Recordatorio: "
+    head = (
+        f":clipboard: *{prefix}Referencias pendientes* — "
+        f"{slack.link(cand_url, str(candidate))} · {slack.link(opp_url, label)}"
+    )
+    people = [_slack_person(cur, ctx.get("opp_hr_lead"))]
+    hr = (ctx.get("opp_hr_lead") or "").strip().lower()
+    if hr != AGOSTINA_EMAIL:
+        people.append(_slack_person(cur, AGOSTINA_EMAIL))
+    body = (
+        f"{head}\n"
+        f"{' '.join(people)} el candidato pasó a *Second Interview*: pide y carga sus referencias.\n"
+        "Cuando estén cargadas, marca *References filled* en la Overview del candidato "
+        "(si no, este aviso se repite cada 24 h, lun-vie)."
+    )
+    blocks = [{"type": "section", "text": {"type": "mrkdwn", "text": body}}]
+    text = f"{prefix}Referencias pendientes: {candidate} — {label}"
+    return blocks, text
+
+
+def _post_slack(cur, ctx: Dict[str, Any], candidate_id: int, is_first: bool) -> Dict[str, Any]:
+    """Nunca levanta: el mail ya salió y su last_sent_at no puede depender de Slack."""
+    try:
+        # Savepoint: si la consulta de nombres falla, no aborta la transacción
+        # (se perdería el last_sent_at del mail que ya salió).
+        cur.execute("SAVEPOINT si_refs_slack")
+        try:
+            blocks, text = _slack_blocks(cur, ctx, candidate_id, is_first)
+            cur.execute("RELEASE SAVEPOINT si_refs_slack")
+        except Exception:
+            cur.execute("ROLLBACK TO SAVEPOINT si_refs_slack")
+            raise
+        sent = slack.post_blocks(blocks, text, channel_override=SLACK_CHANNEL_ID)
+        if not sent.get("sent"):
+            logging.error("second interview refs: Slack no aceptó el aviso cand=%s: %s",
+                          candidate_id, sent.get("error"))
+        return {"sent": bool(sent.get("sent")), "error": sent.get("error")}
+    except Exception as exc:
+        logging.exception("second interview refs: fallo el aviso de Slack cand=%s", candidate_id)
+        return {"sent": False, "error": str(exc)}
+
+
 def send_second_interview_refs_email(cur, opportunity_id: int, candidate_id: int) -> Dict[str, Any]:
     """Manda el mail si corresponde. No mira las 24 h: eso lo decide quien llama.
 
@@ -221,7 +290,10 @@ def send_second_interview_refs_email(cur, opportunity_id: int, candidate_id: int
         """,
         (opportunity_id, candidate_id),
     )
-    return {**base, "sent": True, "to": to}
+    # Slack sólo tras un mail exitoso: si el mail falla se reintenta cada hora y
+    # Slack se duplicaría.
+    slack_result = _post_slack(cur, ctx, candidate_id, is_first=first_sent is None)
+    return {**base, "sent": True, "to": to, "slack": slack_result}
 
 
 def start_second_interview_refs_reminder(opportunity_id: int, candidate_id: int) -> Dict[str, Any]:

@@ -219,6 +219,12 @@ Toda la lógica vive en `backend/utils/second_interview_refs.py`.
 - Esquema autocreado (columna + tabla), sin migración a mano. `?dry=1` lista los vencidos.
 - Modo prueba: `TEST_ONLY_RECIPIENT` en el módulo (hoy `None` = producción). Con un email ahí,
   todo va sólo a esa dirección con `[TEST]` en el asunto y un aviso de a quién habría ido.
+- **También por Slack (2026-12-01)**: cada vez que el mail sale bien (primero y recordatorios)
+  se postea un aviso con @mención a la recruiter (`opp_hr_lead`) y a Agostina
+  (`daily_digest.people.slack_id`). Sólo después de un mail exitoso: si el mail falla y se
+  reintenta cada hora, Slack no se duplica. Slack nunca levanta ni afecta `last_sent_at`.
+  Canal **Sales & Opps** (`SLACK_CHANNEL_ID = "C07GZ8RQWF3"` en el módulo, definitivo desde el
+  2026-12-01; antes el de prueba `C0C0UQ7SYBW`). `TEST_ONLY_RECIPIENT` rige sólo el mail.
 
 ## Formulario público de referencias: se pueden corregir
 

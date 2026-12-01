@@ -118,3 +118,9 @@ otra query: si no cuadran con el panel, se rompió uno de los dos).
   soltada si Slack falla.
 - Canal `C09C4C6RHNK` (hardcodeado, definitivo desde el 2026-11-27; antes el de prueba `C0C0UQ7SYBW`). El bot tiene que estar invitado.
 - @menciones vía `daily_digest.people.slack_id()`; sin ID la persona sale en negrita.
+
+## Slack: referencias pendientes en Second Interview (2026-12-01)
+
+`backend/utils/second_interview_refs.py` postea a Slack junto con cada mail del recordatorio de
+referencias (detalle en `recruitment.md`). @menciona a la recruiter y a Agostina. Canal
+**Sales & Opps** (`SLACK_CHANNEL_ID = "C07GZ8RQWF3"`, definitivo desde el 2026-12-01; antes el de prueba).
