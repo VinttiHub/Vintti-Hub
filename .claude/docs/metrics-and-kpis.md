@@ -218,6 +218,20 @@ excluyendo cuentas nuevas (new business). El caso que lo motivó fue Papaya Tuto
 que no es AE vendió en una cuenta nueva (jul-2026 Real Books/agustin@, ago-2026 Anderson
 Law + Green House/lara@).
 
+## Active pipeline (Management Dashboard · Pipeline explosion)
+
+`active_pipeline.py` (card) y `active_pipeline_detail.py` (drawer) comparten
+`resolve_corte()` + `pipeline_filter_sql()`. El corte sale de `corte` > `cutoff` > `hasta` >
+fin del `mes` filtrado > hoy (topeado a hoy): el filtro Mes de la barra llega como `mes`,
+no como `corte`, y antes se ignoraba (siempre mostraba el pipeline de hoy).
+
+- Corte = hoy → filtro por stage actual (`PIPELINE_EXCLUDE_STAGES_SQL`), el número de siempre.
+- Corte pasado → `PIPELINE_AT_CORTE_SQL`: no hay historial de stages, así que se reconstruye
+  con NDA firmado (`nda_signature_or_start_date <= corte`) y no cerrada al corte (abierta hoy,
+  o Close Win/Lost con `opp_close_date > corte`). Aproximación: una opp reabierta no se
+  distingue y una abierta sin fecha de NDA no cuenta.
+- El win rate 30d también se mueve con el corte (últimos 30 días hasta ese día).
+
 ## Brand color palette (dashboards)
 
 When coloring dashboard cards/charts (especially the Sales-tab funnel & KPI cards in `docs/dashboard.html` + `docs/assets/css/control-dashboard-retro.css`), use ONLY these 5 brand primaries (each has 100/80/60/40/20% shade steps toward white):

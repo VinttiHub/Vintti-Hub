@@ -9,7 +9,7 @@ from __future__ import annotations
 from datetime import date, datetime
 from ._now import today_ar
 
-from .active_pipeline import PIPELINE_EXCLUDE_STAGES_SQL
+from .active_pipeline import pipeline_filter_sql, resolve_corte
 
 
 def _parse_date(value):
@@ -30,11 +30,7 @@ def _parse_date(value):
 
 
 def query(filters: dict, *_args, **_kwargs) -> tuple[str, dict]:
-    corte = (
-        _parse_date(filters.get("corte"))
-        or _parse_date(filters.get("cutoff"))
-        or today_ar()
-    )
+    corte = resolve_corte(filters)
 
     sql = f"""
         SELECT
@@ -49,7 +45,7 @@ def query(filters: dict, *_args, **_kwargs) -> tuple[str, dict]:
         JOIN account a ON a.account_id = o.account_id
         WHERE TRUE
           AND COALESCE(a.vintti_internal, FALSE) = FALSE
-          {PIPELINE_EXCLUDE_STAGES_SQL}
+          {pipeline_filter_sql(corte)}
         ORDER BY a.client_name, o.opp_position_name;
     """
 

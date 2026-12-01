@@ -46,12 +46,59 @@ def _parse_date(value: str | None) -> date | None:
     return None
 
 
-def query(filters: dict, *_args, **_kwargs) -> tuple[str, dict]:
+# Pipeline a una fecha pasada. No hay historial de stages, así que se reconstruye
+# con las dos fechas que sí hay: estaba abierta al corte si ya había firmado NDA
+# (salió de Deep Dive / NDA Sent) y todavía no se había cerrado — o sigue abierta
+# hoy, o se cerró (Win/Lost) DESPUÉS del corte. Aproximación: una opp reabierta
+# no se distingue, y una abierta sin nda_signature_or_start_date no cuenta.
+# Usa el alias `o` de opportunity y el parámetro %(corte)s.
+PIPELINE_AT_CORTE_SQL = """
+  AND NULLIF(o.nda_signature_or_start_date::text, '')::date <= %(corte)s::date
+  AND o.opp_stage IS NOT NULL
+  AND TRIM(o.opp_stage) <> ''
+  AND (
+    (     o.opp_stage NOT ILIKE '%%deep dive%%'
+      AND o.opp_stage NOT ILIKE '%%nda sent%%'
+      AND o.opp_stage NOT ILIKE '%%close%%win%%'
+      AND o.opp_stage NOT ILIKE '%%close%%lost%%')
+    OR (
+      (o.opp_stage ILIKE '%%close%%win%%' OR o.opp_stage ILIKE '%%close%%lost%%')
+      AND NULLIF(o.opp_close_date::text, '')::date > %(corte)s::date
+    )
+  )
+"""
+
+
+def _end_of_month(d: date) -> date:
+    nxt = date(d.year + (d.month == 12), d.month % 12 + 1, 1)
+    return date.fromordinal(nxt.toordinal() - 1)
+
+
+def resolve_corte(filters: dict) -> date:
+    """corte > cutoff > hasta > fin del `mes` filtrado > hoy, topeado a hoy.
+    El filtro Mes de la barra llega como `mes` (YYYY-MM), no como `corte`."""
+    hoy = today_ar()
     corte = (
         _parse_date(filters.get("corte"))
         or _parse_date(filters.get("cutoff"))
-        or today_ar()
+        or _parse_date(filters.get("hasta"))
     )
+    if corte is None:
+        mes = _parse_date(filters.get("mes"))
+        corte = _end_of_month(mes) if mes else hoy
+    return min(corte, hoy)
+
+
+def pipeline_filter_sql(corte: date) -> str:
+    """Filtro de opps abiertas: el stage actual si el corte es hoy (mismo número
+    de siempre), la reconstrucción por fechas si es un corte pasado."""
+    if corte >= today_ar():
+        return PIPELINE_EXCLUDE_STAGES_SQL
+    return PIPELINE_AT_CORTE_SQL
+
+
+def query(filters: dict, *_args, **_kwargs) -> tuple[str, dict]:
+    corte = resolve_corte(filters)
 
     sql = f"""
         WITH params AS (
@@ -68,7 +115,7 @@ def query(filters: dict, *_args, **_kwargs) -> tuple[str, dict]:
           LEFT JOIN account a ON a.account_id = o.account_id
           WHERE TRUE
             AND COALESCE(a.vintti_internal, FALSE) = FALSE
-            {PIPELINE_EXCLUDE_STAGES_SQL}
+            {pipeline_filter_sql(corte)}
         ),
         closed AS (
           SELECT
