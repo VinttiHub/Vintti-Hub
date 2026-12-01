@@ -220,8 +220,10 @@ Law + Green House/lara@).
 
 ## Active pipeline (Management Dashboard · Pipeline explosion)
 
-`active_pipeline.py` (card) y `active_pipeline_detail.py` (drawer) comparten
-`resolve_corte()` + `pipeline_filter_sql()`. El corte sale de `corte` > `cutoff` > `hasta` >
+`active_pipeline.py` (card), `active_pipeline_detail.py` (drawer) y
+`pipeline_cr_minus_churn.py` (Net client adds + Net fee$ expected, corte = fin de su
+ventana topeado a hoy) comparten `pipeline_filter_sql()`; los dos primeros también
+`resolve_corte()`. **Stop no cuenta** como pipeline (decisión de la owner, 2026-12-01). El corte sale de `corte` > `cutoff` > `hasta` >
 fin del `mes` filtrado > hoy (topeado a hoy): el filtro Mes de la barra llega como `mes`,
 no como `corte`, y antes se ignoraba (siempre mostraba el pipeline de hoy).
 

@@ -5,17 +5,10 @@ from datetime import date, datetime
 from ._periods import window_bounds
 
 
-# Reuse the same stage exclusion as active_pipeline so both KPIs are consistent.
-# `%` doubled to `%%` so psycopg2's pyformat substitution leaves the SQL
-# ILIKE wildcards intact.
-PIPELINE_EXCLUDE_STAGES_SQL = """
-  AND opp_stage IS NOT NULL
-  AND TRIM(opp_stage) <> ''
-  AND opp_stage NOT ILIKE '%%deep dive%%'
-  AND opp_stage NOT ILIKE '%%nda sent%%'
-  AND opp_stage NOT ILIKE '%%close%%win%%'
-  AND opp_stage NOT ILIKE '%%close%%lost%%'
-"""
+# Mismo filtro de pipeline que active_pipeline (card y drawer): con un mes
+# filtrado cuenta las opps abiertas a fin de ese mes, no las de hoy.
+from .active_pipeline import pipeline_filter_sql
+from ._now import today_ar
 
 
 def _parse_date(value: str | None) -> date | None:
@@ -38,10 +31,10 @@ def _parse_date(value: str | None) -> date | None:
 def query(filters: dict, *_args, **_kwargs) -> tuple[str, dict]:
     # Ventana efectiva: respeta los filtros globales igual que el resto de las
     # cards de 30d → Desde/Hasta > Mes > rolling 30d terminando en `corte` (hoy).
-    # Sin filtros = comportamiento histórico (corte-29 .. corte). El CONTEO de
-    # pipeline sigue siendo el snapshot actual (no cambia por mes); lo que sí
-    # cambia con la ventana es CR, churn, MRR base y por ende net adds / net MRR.
+    # Sin filtros = comportamiento histórico (corte-29 .. corte). El pipeline se
+    # cuenta al fin de la ventana (topeado a hoy), igual que la card Active pipeline.
     win_ini, win_fin = window_bounds(filters)
+    pipe_corte = min(win_fin, today_ar())
 
     # Net adds per model = (pipeline_count × CR) − Churn (actual count) sobre la
     # ventana [win_ini, corte_d]. CR, churn y MRR base comparten esa ventana.
@@ -60,7 +53,7 @@ def query(filters: dict, *_args, **_kwargs) -> tuple[str, dict]:
           LEFT JOIN account a ON a.account_id = o.account_id
           WHERE TRUE
             AND COALESCE(a.vintti_internal, FALSE) = FALSE
-            {PIPELINE_EXCLUDE_STAGES_SQL}
+            {pipeline_filter_sql(pipe_corte)}
         ),
         pipeline_counts AS (
           SELECT
@@ -323,7 +316,7 @@ def query(filters: dict, *_args, **_kwargs) -> tuple[str, dict]:
         CROSS JOIN ltv_months           l;
     """
 
-    return sql, {"win_ini": win_ini, "win_fin": win_fin}
+    return sql, {"win_ini": win_ini, "win_fin": win_fin, "corte": pipe_corte}
 
 
 DATASET = {

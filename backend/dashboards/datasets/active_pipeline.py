@@ -14,9 +14,9 @@ def _sales_leads() -> tuple[str, ...]:
     return tuple(dict.fromkeys(_AE_LEADS + am_history()))
 
 
-# Stages excluded from "pipeline" — must match the legacy filter in
-# docs/assets/js/dashboard.js:20-24 so this matches the existing
-# "Opportunities — Pipeline" table on Management Metrics.
+# Stages excluded from "pipeline": Deep Dive, NDA Sent, Close Win, Closed Lost y
+# Stop (una opp frenada no está activa; decisión de la owner, 2026-12-01).
+# Lo comparten active_pipeline, active_pipeline_detail y pipeline_cr_minus_churn.
 # NOTE: `%` doubled to `%%` so psycopg2's pyformat parameter substitution
 # doesn't interpret SQL ILIKE wildcards as format placeholders.
 PIPELINE_EXCLUDE_STAGES_SQL = """
@@ -26,6 +26,7 @@ PIPELINE_EXCLUDE_STAGES_SQL = """
   AND opp_stage NOT ILIKE '%%nda sent%%'
   AND opp_stage NOT ILIKE '%%close%%win%%'
   AND opp_stage NOT ILIKE '%%close%%lost%%'
+  AND TRIM(opp_stage) <> 'Stop'
 """
 
 
@@ -60,7 +61,8 @@ PIPELINE_AT_CORTE_SQL = """
     (     o.opp_stage NOT ILIKE '%%deep dive%%'
       AND o.opp_stage NOT ILIKE '%%nda sent%%'
       AND o.opp_stage NOT ILIKE '%%close%%win%%'
-      AND o.opp_stage NOT ILIKE '%%close%%lost%%')
+      AND o.opp_stage NOT ILIKE '%%close%%lost%%'
+      AND TRIM(o.opp_stage) <> 'Stop')
     OR (
       (o.opp_stage ILIKE '%%close%%win%%' OR o.opp_stage ILIKE '%%close%%lost%%')
       AND NULLIF(o.opp_close_date::text, '')::date > %(corte)s::date
