@@ -484,6 +484,36 @@ Código en `backend/prospecting/` (`constants.py`, `store.py`, `workflows.py`) +
   `scripts/backfill_not_icp_reason.py` (ya aplicado; trae de HubSpot en vivo, sólo rellena vacíos,
   actualiza `hubspot_seen` y blinda el workflow 7 «Not ICP conocido → DQL»: 275 de esas no estaban en
   DQL y así siguen, igual que en HubSpot).
+- **Outbound Performance Review (2026-11-30)**: la planilla de la owner («Outbound Weekly» /
+  «Outbound Monthly»), en vivo. **Sección propia del menú «Outbound Review»**, no dentro de Paneles
+  (pedido de la owner, 2026-11-30): `SECTIONS` de `prospecting.js` con `requires: "can_see_deals"`,
+  contenedor `#prOutboundView`, `ProspectingPanels.showOutbound()` (el componente `OutboundReview`
+  vive en `prospecting-panels.js` y reusa su drawer). Selector Weekly / Monthly adentro; cada uno
+  guarda su rango. **Sólo staff**: `panels.STAFF_PANELS` hace que `/panels/<key>` use
+  `_gate(cur, staff=True)`. Los BDRs no lo ven. `panels.outbound_review()` **reusa `intro_calls()` y
+  `sqls_by_bdr()` tal cual** y les agrega `team`, el Lead Source de la empresa (`source_bucket`),
+  `meeting_date`, `is_sql` y `reason`; el front (`OutboundReview`) cuenta por Semana ISO o por mes.
+  Filas: **BDRs total** = `panels.team_bdrs()`: usuarios con rol BDR cuyo `users.lider` es Ana
+  (VinttiKids) o Justo (NextGen) (`TEAM_LEADS`), activos el último día del período. Rango =
+  `prospect_bdr_tenure` si está cargado; si no, alta en `admin_user_access.created_at` hasta el día
+  ANTERIOR a `deactivated_at` (2026-11-30: Abril, desactivada el 16-nov, seguía contando con la
+  lista fija de `TEAMS` y sin fin en «Altas y bajas»; Paula, nueva de Ana, no contaba). El equipo de
+  cada SQL / intro call también sale de `users.lider` (fallback: `TEAMS`).
+  **Selección tipo planilla**: click en una celda = su detalle; arrastrar, Shift/Cmd+click o click en
+  el nombre de la fila / la semana = varias celdas → barra con suma (o Lead Quality recalculado sobre
+  la unión) y «Ver detalle» con los registros sin repetir (`selAgg()`; mezcla SQL + intro = `OR_M.mix`). **SQLs / Intro Calls (= MQLs)** son
+  los mismos de sus paneles. **Lead Quality % (last 30 days)** (definición de la owner, 2026-12-01) = (SQLs + «Timing») / Intro
+  Calls de los 30 días que terminan el último día del período (o hoy). Cada uno con la fecha de su
+  panel: SQL Date, Meeting Date & Time (los Timing son las filas de `lead_quality()` con motivo Timing)
+  y Date of Meeting Scheduled. Los totales de Team Development son Ana + Justo (sin quien no es de
+  ningún equipo); el de Prospecting & Workflows, sólo Apollo + Clay. No cuadra exacto con la
+  planilla en las semanas 46–47 ni por equipo: la planilla es una foto semanal.
+  **Prospecting & Workflows** = por el Lead Source
+  de la empresa (`SOURCE_BUCKETS`: Apollo, Apollo (Claude), Requested from Apollo → Apollo; Clay →
+  Clay). Vacío / «HubSpot» / sin empresa = «Sin source»; el resto (Recycle …, Manual, Other, SN) =
+  «Otros · sin clasificar». **Pendiente de la owner**: qué cuenta como «MKT workflows» y «Comeback
+  workflows» (no hay ningún Lead Source que los identifique) y adónde van las variantes Recycle. Se
+  muestran como filas «pendiente».
 - **Menú de secciones (2026-11-03)**: el título de la página es un desplegable «Empresas ▾» con
   Empresas, Contactos, Negocios y Workflows (`SECTIONS` / `showSection()` en `prospecting.js`);
   debajo, como pestañas subrayadas, sólo las vistas de esa sección (la tira de contactos

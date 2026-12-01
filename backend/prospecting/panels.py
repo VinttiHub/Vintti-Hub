@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from datetime import date
 
-from prospecting.constants import NOT_ICP_REASONS
+from prospecting.constants import BDR_ROLE_PATTERN, NOT_ICP_REASONS
 
 # --------------------------------------------------------------------------- #
 # SQLs by BDR — réplica del reporte de HubSpot (filtros de la owner, 2026-11-06)
@@ -481,7 +481,185 @@ def _names(cur, emails: list[str]) -> list[str]:
     return [r["name"] for r in cur.fetchall()]
 
 
+# --------------------------------------------------------------------------- #
+# Outbound Performance Review (2026-11-30): réplica de la planilla de la owner
+# («Outbound Weekly» / «Outbound Monthly»). Sólo staff: ver STAFF_PANELS.
+# --------------------------------------------------------------------------- #
+# Líder de cada equipo: la fila «Ana» / «Justo» de la planilla. Quién es de cada equipo sale de
+# `users.lider` (2026-11-30): una BDR nueva que da de alta Ana entra sola, sin tocar TEAMS.
+TEAM_LEADS = (
+    {"key": "vinttikids", "lead": "Ana", "team": "VinttiKids", "email": "ana@vintti.com"},
+    {"key": "nextgen", "lead": "Justo", "team": "NextGen", "email": "justo@vintti.com"},
+)
+
+
+def team_bdrs(cur) -> list[dict]:
+    """BDRs (activos o no) cuyo líder en el Hub es Ana o Justo, con su rango de actividad.
+
+    `start` / `end` (último día, inclusive): lo cargado en «Altas y bajas» (prospect_bdr_tenure)
+    gana; si falta, el alta en el Hub (admin_user_access.created_at) y, si está desactivada,
+    el día anterior a `deactivated_at` (Abril, desactivada el lunes 16-nov, ya no cuenta esa
+    semana). Sin fila en admin_user_access = activa desde siempre. La tabla de tenure la
+    crea store.ensure_schema() al abrir el request."""
+    cur.execute(
+        """
+        SELECT LOWER(TRIM(u.email_vintti)) AS email, u.user_name AS name,
+               LOWER(TRIM(l.email_vintti)) AS lead_email,
+               COALESCE(t.start_date, (aua.created_at AT TIME ZONE 'America/Argentina/Buenos_Aires')::date) AS start,
+               COALESCE(t.end_date, CASE WHEN aua.is_active IS FALSE
+                   THEN (COALESCE(aua.deactivated_at, aua.updated_at) AT TIME ZONE 'America/Argentina/Buenos_Aires')::date - 1
+                   END) AS "end"
+          FROM users u
+          JOIN users l ON l.user_id = u.lider
+          LEFT JOIN admin_user_access aua ON aua.user_id = u.user_id
+          LEFT JOIN prospect_bdr_tenure t ON t.email = LOWER(TRIM(u.email_vintti))
+         WHERE UPPER(COALESCE(u.role, '')) LIKE %s
+           AND NULLIF(TRIM(u.email_vintti), '') IS NOT NULL
+           AND LOWER(TRIM(l.email_vintti)) = ANY(%s)
+         ORDER BY 1
+        """,
+        (BDR_ROLE_PATTERN, [t["email"] for t in TEAM_LEADS]),
+    )
+    return [dict(r) for r in cur.fetchall()]
+# Lead Source de la EMPRESA del contacto → fila de «Prospecting & Workflows». Clave en
+# minúsculas. «MKT workflows» y «Comeback workflows» quedan PENDIENTES (2026-11-30): en la
+# base no hay ningún valor que los identifique; las variantes «Recycle …» tampoco están
+# decididas. Lo que no está acá va a «other» (se ve como «Otros · sin clasificar»), y la
+# empresa sin valor o con «HubSpot» (relleno de la importación) a «none» («Sin source»).
+SOURCE_BUCKETS = {
+    "apollo": "apollo",
+    "apollo (claude)": "apollo",
+    "requested from apollo": "apollo",
+    "clay": "clay",
+}
+NO_SOURCE_VALUES = ("", "hubspot")
+
+
+def source_bucket(lead_source) -> str:
+    v = (lead_source or "").strip().lower()
+    if v in NO_SOURCE_VALUES:
+        return "none"
+    return SOURCE_BUCKETS.get(v, "other")
+
+
+def _week_close_utc(d: date):
+    """Cierre de la semana (lunes a domingo) de `d`: domingo 23:59:59 hora Argentina, en UTC."""
+    from datetime import datetime, timedelta, timezone
+    sunday = d + timedelta(days=6 - d.weekday())
+    return datetime(sunday.year, sunday.month, sunday.day, 23, 59, 59,
+                    tzinfo=timezone(timedelta(hours=-3))).astimezone(timezone.utc)
+
+
+def _rebooked_intros(cur, intros: list) -> list:
+    """Intro calls que el contacto volvió a agendar (2026-12-01).
+
+    Al reagendar, el workflow 21 / el sync pisan «Date of Meeting Scheduled» y la intro call
+    vieja desaparece de su semana; la planilla de la owner (una foto por semana) ya la había
+    contado. Cada fecha anterior que seguía vigente al cerrar su semana (domingo 23:59 AR) y
+    que cae en otra semana que la actual vuelve como una fila más (`rebooked_to` = fecha nueva).
+    Correcciones dentro de la misma semana (12 → 13) no suman nada."""
+    if not intros:
+        return []
+    by_id = {r["contact_id"]: r for r in intros}
+    cur.execute(
+        """
+        SELECT contact_id, at, old_value, new_value
+          FROM prospect_company_events
+         WHERE field = 'date_of_meeting_scheduled' AND contact_id = ANY(%s)
+           AND NULLIF(old_value, '') IS NOT NULL
+         ORDER BY contact_id, at
+        """,
+        (list(by_id),),
+    )
+    out, seen = [], set()
+    for e in cur.fetchall():
+        base = by_id.get(e["contact_id"])
+        try:
+            old = date.fromisoformat(str(e["old_value"])[:10])
+            cur_d = date.fromisoformat(str(base["date"])[:10])
+        except (TypeError, ValueError):
+            continue
+        if old.isocalendar()[:2] == cur_d.isocalendar()[:2] or e["at"] <= _week_close_utc(old):
+            continue
+        key = (e["contact_id"], old)
+        if key in seen:
+            continue
+        seen.add(key)
+        r = dict(base)
+        r["date"] = old.isoformat()
+        r["rebooked_to"] = str(e["new_value"] or "")[:10] or None
+        out.append(r)
+    return out
+
+
+def outbound_review(cur, date_from: date | None = None, date_to: date | None = None) -> dict:
+    """Filas de intro calls, SQLs y «Timing», con equipo y Lead Source.
+
+    Reusa `intro_calls()`, `sqls_by_bdr()` y `lead_quality()` tal cual (mismos filtros que sus
+    paneles: si cambian ellos, cambia esto). `kind` = intro / sql / timing; `date` es la fecha
+    de cada panel (Date of Meeting Scheduled / SQL Date / Meeting Date & Time). Les agrega:
+      - `team`: vinttikids / nextgen / None, por el líder de Scheduled By (`users.lider`;
+        si ya no es BDR, TEAMS).
+      - `lead_source` / `source_bucket`: el de la empresa del contacto (SOURCE_BUCKETS).
+    Lead Quality % = (SQLs + Timing) / intro calls de los 30 días que terminan el último día
+    del período (el front arma la ventana). Sin corte de fechas."""
+    intros = intro_calls(cur, None, None)["rows"]
+    intros += _rebooked_intros(cur, intros)
+    sqls = sqls_by_bdr(cur, None, None)["rows"]
+    # Lead Quality (2026-12-01, definición de la owner): (SQLs + «Timing») / intro calls de los
+    # últimos 30 días. Los Timing son los del panel «Lead Quality» (MQL (AE) Lost Reason, por
+    # Meeting Date & Time): mismas filas, así cuadran con ese gráfico.
+    timings = [r for r in lead_quality(cur, None, None)["rows"] if r.get("reason") == "Timing"]
+    ids = sorted({r["contact_id"] for r in intros} | {r["contact_id"] for r in sqls} | {r["contact_id"] for r in timings})
+    extra = {}
+    if ids:
+        cur.execute(
+            """
+            SELECT ct.id AS contact_id, NULLIF(TRIM(c.lead_source), '') AS lead_source
+              FROM prospect_contacts ct
+              LEFT JOIN prospect_companies c ON c.id = ct.company_id
+             WHERE ct.id = ANY(%s)
+            """,
+            (ids,),
+        )
+        extra = {r["contact_id"]: dict(r) for r in cur.fetchall()}
+    bdrs = team_bdrs(cur)
+    key_of_lead = {t["email"]: t["key"] for t in TEAM_LEADS}
+    # Equipo de cada fila: el líder actual en el Hub; si ya no es BDR, la lista fija de TEAMS.
+    team_of = {e: k for k, members in TEAMS.items() for e in members}
+    team_of.update({b["email"]: key_of_lead[b["lead_email"]] for b in bdrs})
+    rows = []
+    for kind, src in (("intro", intros), ("sql", sqls), ("timing", timings)):
+        for r in src:
+            x = extra.get(r["contact_id"]) or {}
+            r = dict(r)
+            r["kind"] = kind
+            r["team"] = team_of.get(r.get("scheduled_by"))
+            r["lead_source"] = x.get("lead_source")
+            r["source_bucket"] = source_bucket(x.get("lead_source"))
+            rows.append(r)
+    return {
+        "rows": rows,
+        "people_order": people_order(cur),
+        "teams": [dict(t, bdrs=[{"email": b["email"], "name": b["name"],
+                                 "start": b["start"].isoformat() if b["start"] else None,
+                                 "end": b["end"].isoformat() if b["end"] else None}
+                                for b in bdrs if b["lead_email"] == t["email"]])
+                  for t in TEAM_LEADS],
+        "definition": {
+            "excluded_schedulers": list(EXCLUDED_SCHEDULERS),
+            "internal_domains": list(INTERNAL_DOMAINS),
+            "source_buckets": SOURCE_BUCKETS,
+        },
+    }
+
+
+# Paneles que no ven los BDRs (sólo staff: admin + WORKFLOW_EDITORS + EXTRA_ACCESS_EMAILS).
+STAFF_PANELS = {"outbound_review"}
+
+
 PANELS = {
+    "outbound_review": outbound_review,
     "sqls_by_bdr": sqls_by_bdr,
     "sqls_by_bdr_vinttikids": lambda cur, f, t: sqls_by_bdr(cur, f, t, team="vinttikids"),
     "sqls_by_bdr_nextgen": lambda cur, f, t: sqls_by_bdr(cur, f, t, team="nextgen"),

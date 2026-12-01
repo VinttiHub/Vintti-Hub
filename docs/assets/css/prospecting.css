@@ -2681,3 +2681,60 @@ div.pr-filter__input.pr-owner-locked { background: rgba(15, 23, 42, .04); }
 .pc-dup__who .pr-note { overflow-wrap: anywhere; }
 .pc-dup__row .pr-btn { flex-shrink: 0; }
 .pc-dup__foot { display: flex; justify-content: flex-end; padding: 6px 12px; }
+
+/* ---- Outbound Performance Review (2026-11-30): la planilla de la owner, en tabla ---- */
+.or-wrap { margin-top: 16px; }
+.or-scroll { overflow-x: auto; border: 1px solid var(--pr-rule); border-radius: 12px; }
+.or-table { border-collapse: separate; border-spacing: 0; width: 100%; font-size: 13px; font-variant-numeric: tabular-nums; }
+.or-table th, .or-table td { padding: 6px 10px; text-align: center; white-space: nowrap; border-bottom: 1px solid var(--pr-rule); }
+.or-table thead th { font-size: 11.5px; font-weight: 600; color: var(--pr-ink-3); background: var(--pr-card-soft); padding: 8px 10px; }
+.or-table thead th small { display: block; font-weight: 500; font-size: 10.5px; opacity: .75; }
+.or-table .or-label {
+  position: sticky; left: 0; z-index: 1; text-align: left; background: var(--pr-card); min-width: 230px;
+  border-right: 1px solid var(--pr-rule); font-weight: 500;
+}
+.or-table thead .or-label { background: var(--pr-card-soft); }
+.or-head th.or-label {
+  background: color-mix(in srgb, var(--pr-violet) 10%, var(--pr-card)); color: var(--pr-violet);
+  font-weight: 700; font-size: 12px; letter-spacing: .02em; text-transform: uppercase; padding: 9px 12px;
+}
+.or-gap td { height: 8px; padding: 0; border-bottom: 0; }
+.or-row--0 .or-label, .or-row--0 td { font-weight: 700; }
+.or-row--0 td { background: var(--pr-card-soft); }
+.or-label.or-lvl1 { padding-left: 26px; }
+.or-tag {
+  display: inline-block; margin-left: 8px; padding: 1px 7px; border-radius: 999px; font-size: 10.5px; font-weight: 600;
+  background: color-mix(in srgb, var(--pr-cyan) 16%, transparent); color: var(--pr-blue);
+}
+.or-tag--pending { background: color-mix(in srgb, var(--pr-mag) 12%, transparent); color: var(--pr-mag); }
+.or-row.is-muted .or-label, .or-row.is-pending .or-label, .or-row.is-pending td { color: var(--pr-ink-3); }
+.or-table td.is-zero { color: var(--pr-ink-3); font-weight: 500; }
+.or-table th.is-now { color: var(--pr-violet); box-shadow: inset 0 -2px 0 var(--pr-violet); }
+.or-table td.is-now { background: color-mix(in srgb, var(--pr-violet) 5%, transparent); }
+.or-row--0 td.is-now { background: color-mix(in srgb, var(--pr-violet) 9%, var(--pr-card-soft)); }
+.or-table td.is-click { cursor: pointer; }
+.or-table td.is-click:hover { color: var(--pr-violet); background: color-mix(in srgb, var(--pr-violet) 12%, transparent); }
+/* Sección propia (sin la barra ‹ › de Paneles): el encabezado se pega arriba de todo. */
+.or-view { --pp-nav-h: 0px; }
+/* Selección tipo planilla (2026-11-30): arrastrar, Shift/Cmd+click, fila o columna entera. */
+.or-table .or-cell { cursor: cell; user-select: none; }
+.or-table td.or-cell.is-sel {
+  background: color-mix(in srgb, var(--pr-violet) 16%, var(--pr-card)); color: var(--pr-violet);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--pr-violet) 55%, transparent);
+}
+.or-table .or-rowhead, .or-table .or-colhead { cursor: pointer; user-select: none; }
+.or-table .or-rowhead:hover, .or-table .or-colhead:hover { color: var(--pr-violet); }
+.or-corner .pr-note { font-weight: 500; font-size: 11px; }
+.or-selbar {
+  position: sticky; top: 0; z-index: 3; display: flex; align-items: center; gap: 14px; flex-wrap: wrap;
+  margin-bottom: 10px; padding: 8px 12px; border-radius: 12px; font-size: 13px;
+  background: color-mix(in srgb, var(--pr-violet) 8%, var(--pr-card));
+  border: 1px solid color-mix(in srgb, var(--pr-violet) 25%, transparent);
+}
+.or-selbar[hidden] { display: none; }
+.or-selbar strong { color: var(--pr-violet); }
+.or-selbar__sp { flex: 1; }
+.or-kind { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 11.5px; font-weight: 600; white-space: nowrap; }
+.or-kind--sql { background: var(--pr-lime); color: #0e1117; }
+.or-kind--timing { background: color-mix(in srgb, var(--pr-mag) 14%, transparent); color: var(--pr-mag); }
+.or-kind--intro { background: color-mix(in srgb, var(--pr-cyan) 18%, transparent); color: var(--pr-blue); }

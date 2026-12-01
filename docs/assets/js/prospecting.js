@@ -2404,6 +2404,8 @@
     { key: "deals", label: "Negocios", icon: "fa-solid fa-handshake", tone: "mag", requires: "can_see_deals" },
     { key: "workflows", label: "Workflows", icon: "fa-solid fa-diagram-project", tone: "blue", requires: "can_see_workflows" },
     { key: "panels", label: "Paneles", icon: "fa-solid fa-chart-column", tone: "cyan" },
+    // Outbound Performance Review (2026-11-30): la planilla de la owner. Sólo staff, no BDRs.
+    { key: "outbound", label: "Outbound Review", icon: "fa-solid fa-chart-line", tone: "blue", requires: "can_see_deals" },
     // Sólo owner + editoras de workflows (ME.can_configure): el server frena igual.
     { key: "settings", label: "Configuración", icon: "fa-solid fa-gear", tone: "violet", restricted: true }
   ];
@@ -2427,6 +2429,7 @@
     $("prDealsView").hidden = section !== "deals";
     $("prSettingsView").hidden = section !== "settings";
     $("prPanelsView").hidden = section !== "panels";
+    $("prOutboundView").hidden = section !== "outbound";
     $("prCoStrip").hidden = section !== "table";
     $("prCtTabs").hidden = section !== "contacts";
     $("prTabs").hidden = section !== "table" && section !== "contacts";
@@ -2453,6 +2456,7 @@
     else if (kind === "contacts") { renderCtTabs(); loadContacts(); }
     else if (kind === "deals") { if (window.ProspectingDeals) window.ProspectingDeals.show(); }
     else if (kind === "panels") { if (window.ProspectingPanels) window.ProspectingPanels.show(); }
+    else if (kind === "outbound") { if (window.ProspectingPanels) window.ProspectingPanels.showOutbound(); }
   }
 
   function applyTab(key) {

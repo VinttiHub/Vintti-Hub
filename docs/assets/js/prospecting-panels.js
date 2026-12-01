@@ -308,6 +308,21 @@
     drawerM = m;
     document.getElementById("ppDTitle").textContent = title;
     document.getElementById("ppDSub").textContent = sub;
+    if (m.kind === "bdr") {
+      document.getElementById("ppDBody").innerHTML = rows.length ? '<div class="pp-dtable-wrap"><table class="pp-dtable"><thead><tr>' +
+        "<th>BDR</th><th>Equipo</th><th>Alta</th><th>Baja</th></tr></thead><tbody>" +
+        rows.map(function (r) {
+          return "<tr><td>" + dot(r.email) + "<strong>" + esc(r.name || r.email) + '</strong><div class="pr-note">' + esc(r.email) + "</div></td>" +
+            "<td>" + esc(r.team) + ' <span class="pr-note">(' + esc(r.lead) + ")</span></td>" +
+            "<td>" + esc(r.start ? P().fmtDate(r.start) : "—") + "</td>" +
+            "<td>" + (r.end ? esc(P().fmtDate(r.end)) : '<span class="pr-note">Activa</span>') + "</td></tr>";
+        }).join("") + "</tbody></table></div>" +
+        '<p class="pr-note">Activos el último día del período. Alta y baja salen del Hub (o de «Altas y bajas» si están cargadas).</p>'
+        : '<p class="pr-note">Sin BDRs en esta selección.</p>';
+      drawer.classList.add("is-open");
+      drawer.setAttribute("aria-hidden", "false");
+      return;
+    }
     if (m.kind === "company") {
       document.getElementById("ppDBody").innerHTML = rows.length ? '<div class="pp-dtable-wrap"><table class="pp-dtable"><thead><tr>' +
         "<th>Empresa</th><th>Motivo</th><th>Semana</th><th>Lead Source</th><th>Status</th><th>Owner</th></tr></thead><tbody>" +
@@ -328,10 +343,12 @@
       return;
     }
     document.getElementById("ppDBody").innerHTML = rows.length ? '<div class="pp-dtable-wrap"><table class="pp-dtable"><thead><tr>' +
-      "<th>Contacto</th><th>Empresa</th>" + (m.withDeal ? "<th>Negocio</th>" : "") + "<th>" + esc(m.dateLabel) + "</th>" +
-      (m.showReason ? "<th>Motivo</th>" : "") + "<th>Meeting</th><th>Scheduled By</th></tr></thead><tbody>" +
+      (m.showKind ? "<th>Tipo</th>" : "") + "<th>Contacto</th><th>Empresa</th>" + (m.withDeal ? "<th>Negocio</th>" : "") + "<th>" + esc(m.dateLabel) + "</th>" +
+      (m.showReason ? "<th>Motivo</th>" : "") +
+      (m.showSource ? "<th>Lead Source</th>" : "") + "<th>Meeting</th><th>Scheduled By</th></tr></thead><tbody>" +
       rows.map(function (r) {
-        return "<tr><td>" + '<button type="button" class="pp-link" data-pp-contact="' + r.contact_id + '"><strong>' +
+        return "<tr>" + (m.showKind ? '<td><span class="or-kind or-kind--' + esc(r.kind) + '">' + (r.kind === "sql" ? "SQL" : r.kind === "timing" ? "Timing" : "Intro call") + "</span></td>" : "") +
+          "<td>" + '<button type="button" class="pp-link" data-pp-contact="' + r.contact_id + '"><strong>' +
             esc(r.contact_name || r.email || "#" + r.contact_id) + "</strong></button>" +
             (r.contact_name && r.email ? '<div class="pr-note">' + esc(r.email) + "</div>" : "") + "</td>" +
           "<td>" + (r.company_id ? '<a class="pp-link" href="prospecting-company.html?id=' + r.company_id + '" target="_blank" rel="noopener">' +
@@ -341,8 +358,10 @@
               ? '<button type="button" class="pp-link" data-pp-deal="' + r.deal_id + '">' + esc(r.deal_name || "#" + r.deal_id) + "</button>"
               : "<span>" + esc(r.deal_name || "#" + r.deal_id) + "</span>") +
             (r.stage_label ? '<div class="pr-note">' + esc(r.stage_label) + "</div>" : "") + "</td>" : "") +
-          "<td>" + esc(P().fmtDate(r.date)) + "</td>" +
+          "<td>" + esc(P().fmtDate(r.date)) +
+            (r.rebooked_to ? '<div class="pr-note">Reagendó → ' + esc(P().fmtDate(r.rebooked_to)) + "</div>" : "") + "</td>" +
           (m.showReason ? '<td><span class="pp-pdot" style="--c:' + reasonColor(r.reason) + '"></span>' + esc(r.reason || "—") + "</td>" : "") +
+          (m.showSource ? "<td>" + esc(r.lead_source && r.lead_source !== "HubSpot" ? r.lead_source : "—") + "</td>" : "") +
           "<td>" + esc(r.meeting_datetime ? P().fmtDateTime(r.meeting_datetime) : "—") + "</td>" +
           "<td>" + dot(r.scheduled_by) + esc(r.scheduled_by_name || r.scheduled_by) + "</td></tr>";
       }).join("") + "</tbody></table></div>" : '<p class="pr-note">Sin ' + esc(m.many) + " en esta selección.</p>";
@@ -352,17 +371,21 @@
 
   function exportCsv() {
     var m = drawerM || METRICS.sql;
-    var cols = m.kind === "company"
+    var cols = m.kind === "bdr"
+      ? [["name", "BDR"], ["email", "Email"], ["team", "Equipo"], ["lead", "Líder"], ["start", "Alta"], ["end", "Baja"]]
+      : m.kind === "company"
       ? [["name", "Empresa"], ["domain", "Dominio"], ["reason", "Not ICP Reason"], ["week", "Semana"], ["lead_source", "Lead Source"], ["status", "Prospecting Status"],
          ["owner_name", "Prospecting Owner"], ["owner", "Prospecting Owner (email)"], ["company_id", "ID"]]
-      : [["contact_name", "Contacto"], ["email", "Email"], ["company_name", "Empresa"]]
+      : (m.showKind ? [["kind", "Tipo"]] : []).concat([["contact_name", "Contacto"], ["email", "Email"], ["company_name", "Empresa"]])
       .concat(m.withDeal ? [["deal_name", "Negocio"], ["stage_label", "Etapa"]] : [["lead_life", "Lead Life"]])
       .concat(m.showReason ? [["reason", "MQL (AE) Lost Reason"]] : [])
-      .concat([["date", m.dateLabel], ["meeting_datetime", "Meeting Date & Time"],
+      .concat(m.showSource ? [["lead_source", "Lead Source (empresa)"]] : [])
+      .concat([["date", m.dateLabel], ["rebooked_to", "Reagendó para"], ["meeting_datetime", "Meeting Date & Time"],
         ["scheduled_by_name", "Scheduled By"], ["scheduled_by", "Scheduled By (email)"]]);
     var q = function (v) { v = v == null ? "" : String(v); return /[",\n;]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
+    var val = function (r, k) { return r[k]; };
     var csv = "﻿" + cols.map(function (c) { return q(c[1]); }).join(",") + "\n" +
-      drawerRows.map(function (r) { return cols.map(function (c) { return q(r[c[0]]); }).join(","); }).join("\n");
+      drawerRows.map(function (r) { return cols.map(function (c) { return q(val(r, c[0])); }).join(","); }).join("\n");
     var a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
     a.download = (drawerTitle || "detalle").replace(/[^\w\- ]+/g, "").trim().replace(/\s+/g, "_") + ".csv";
@@ -942,5 +965,414 @@
     return { reload: load };
   }
 
-  window.ProspectingPanels = { show: show };
+  /* =================================================================
+     Outbound Performance Review (2026-11-30): la planilla «Outbound Weekly / Monthly» de la
+     owner, en vivo. Filas de `panels.outbound_review()` (intro calls + SQLs con equipo, Lead
+     Source de la empresa y resultado); acá se cuentan por período. Sólo staff.
+     ================================================================= */
+  function isoWeekNum(s) {
+    var d = parse(s);
+    d.setDate(d.getDate() + 3 - ((d.getDay() + 6) % 7));  // jueves de esa semana
+    var jan4 = new Date(d.getFullYear(), 0, 4);
+    return 1 + Math.round(((d - jan4) / 864e5 - 3 + ((jan4.getDay() + 6) % 7)) / 7);
+  }
+  function addDays(s, n) { var d = parse(s); d.setDate(d.getDate() + n); return iso(d); }
+  /* Último día del período (semana = lunes + 6; mes = último día del mes). */
+  function periodEnd(k, freq) {
+    if (freq === "week") return addDays(k, 6);
+    var d = new Date(+k.slice(0, 4), +k.slice(5, 7), 0);
+    return iso(d);
+  }
+  var OR_SOURCES = [
+    { key: "apollo", label: "Apollo" },
+    { key: "clay", label: "Clay" },
+    { key: "mkt", label: "MKT workflows", pending: true },
+    { key: "comeback", label: "Comeback workflows", pending: true },
+    { key: "other", label: "Otros · sin clasificar", note: "Lead Source de la empresa que todavía no tiene fila (Recycle Clay, Apollo Recycle, Manual, Other, SN…)." },
+    { key: "none", label: "Sin source", note: "Contacto sin empresa, o empresa sin Lead Source / con «HubSpot» (relleno de la importación)." }
+  ];
+  var OR_M = {
+    sql: { noun: "SQLs", one: "SQL", many: "SQLs", dateLabel: "SQL Date", withDeal: true, showSource: true },
+    intro: { noun: "Intro calls", one: "intro call", many: "intro calls", dateLabel: "Date of Meeting Scheduled", withDeal: false, showSource: true },
+    // Lead Quality: SQLs + Timing (numerador) e intro calls (denominador), con columna «Tipo».
+    lq: { noun: "Registros", one: "registro", many: "registros", dateLabel: "Fecha", withDeal: false, showSource: true, showKind: true },
+    // Selección que mezcla SQLs e intro calls: una columna «Tipo» y la fecha de cada una.
+    mix: { noun: "Registros", one: "registro", many: "registros", dateLabel: "Fecha", withDeal: false, showSource: true, showKind: true },
+    bdr: { kind: "bdr", noun: "BDRs", one: "BDR", many: "BDRs" }
+  };
+
+  function OutboundReview(el, opts) {
+    // Semanal / Mensual = las dos pestañas de la planilla. Cada una guarda su rango de fechas.
+    var PREF = "or_freq_v1";
+    var FREQ = opts.freq || "week";
+    try { var savedF = localStorage.getItem(PREF); if (savedF === "week" || savedF === "month") FREQ = savedF; } catch (e) {}
+    function fmtN(n) { return Number(n).toLocaleString("es-AR"); }
+    var today = P().todayIso();
+    var monday = periodKey(today, "week");
+    var DEFS = { week: { from: addDays(monday, -7 * 11), to: today }, month: { from: today.slice(0, 4) + "-01-01", to: today } };
+    var RANGES = { week: Object.assign({}, DEFS.week), month: Object.assign({}, DEFS.month) };
+    var DEF = DEFS[FREQ];
+    var st = { from: DEF.from, to: DEF.to, rows: [], teams: [], loading: true, err: "" };
+
+    el.innerHTML =
+      '<header class="pp-card__head"><div class="pp-card__title"><h2 data-or-title></h2>' +
+        "</div>" +
+        '<div class="pp-controls">' +
+          '<div class="pp-seg" role="group"><button type="button" data-or-freq="week">Weekly</button>' +
+            '<button type="button" data-or-freq="month">Monthly</button></div>' +
+          '<label class="pp-date"><span>Desde</span><input type="date" class="pr-filter__input" data-from></label>' +
+          '<label class="pp-date"><span>Hasta</span><input type="date" class="pr-filter__input" data-to></label>' +
+          '<button type="button" class="pr-btn pp-reset" data-reset hidden title="Volver a las fechas de inicio">' +
+            '<i class="fa-solid fa-rotate-left"></i> Restablecer</button>' +
+        "</div></header>" +
+      '<div class="or-wrap" data-body></div>';
+    var q = function (sel) { return el.querySelector(sel); };
+    q("[data-from]").value = st.from;
+    q("[data-to]").value = st.to;
+
+    function load() {
+      st.loading = true;
+      render();
+      return P().api("/prospecting/panels/" + opts.key)
+        .then(function (r) {
+          st.rows = r.rows || []; st.teams = r.teams || []; st.loading = false; st.err = "";
+          if (r.tenure) TENURE = r.tenure;
+          if (r.people_order) setPeople(r.people_order);
+          render();
+        })
+        .catch(function (err) { st.loading = false; st.err = err.message; render(); });
+    }
+
+    /* ---- Cálculo por período ---- */
+    function inPeriod(r, k) { return r.date && periodKey(r.date, FREQ) === k; }
+    function teamF(team) { return function (r) { return !team || r.team === team; }; }
+    // Total de Team Development = Ana + Justo (como la planilla): sin quien no es de ningún equipo.
+    function bothTeams(r) { return !!r.team; }
+    function srcF(src) { return function (r) { return r.source_bucket === src; }; }
+    function countRows(kind, f, k) { return st.rows.filter(function (r) { return r.kind === kind && inPeriod(r, k) && f(r); }); }
+    /* Lead Quality % (definición de la owner, 2026-12-01): (SQLs + Timing) / intro calls de los
+       30 días que terminan el último día del período (o hoy). Cada una con la fecha de su panel:
+       SQL Date, Meeting Date & Time (Lead Quality) y Date of Meeting Scheduled (Intro Calls). */
+    function lqWindow(k) {
+      var end = periodEnd(k, FREQ);
+      if (end > today) end = today;
+      return { start: addDays(end, -29), end: end };
+    }
+    function lqParts(f, k) {
+      var w = lqWindow(k), p = { sql: [], timing: [], intro: [] };
+      st.rows.forEach(function (r) {
+        if (p[r.kind] && r.date && r.date >= w.start && r.date <= w.end && f(r)) p[r.kind].push(r);
+      });
+      return p;
+    }
+    function lqText(n, d) { return d ? Math.round(n / d * 100) + "%" : "–"; }
+    /* BDRs del equipo activos el último día del período (o hoy). `bdrs` viene del backend:
+       líder en el Hub + alta / baja (o «Altas y bajas» si está cargado). */
+    function activeMembers(team, k) {
+      var end = periodEnd(k, FREQ);
+      if (end > today) end = today;
+      return (team.bdrs || []).filter(function (b) {
+        return (!b.start || b.start <= end) && (!b.end || b.end >= end);
+      });
+    }
+
+    /* Filas de la tabla, en el orden de la planilla. `cell(k)` → {v, title?, rows?, m?, pct?}. */
+    function spec() {
+      var T = st.teams, out = [];
+      var head = function (label) { out.push({ head: label }); };
+      var gap = function () { out.push({ gap: true }); };
+      var count = function (label, kind, f, lvl, extra) {
+        out.push(Object.assign({ label: label, lvl: lvl, cell: function (k) {
+          var rows = countRows(kind, f, k);
+          return { v: rows.length, rows: rows, m: OR_M[kind] };
+        } }, extra || {}));
+      };
+      var lq = function (label, f, lvl) {
+        out.push({ label: label, lvl: lvl, cell: function (k) {
+          var p = lqParts(f, k), w = lqWindow(k);
+          return { v: lqText(p.sql.length + p.timing.length, p.intro.length), pct: true,
+            rows: p.sql.concat(p.timing, p.intro), m: OR_M.lq,
+            title: "(" + p.sql.length + " SQLs + " + p.timing.length + " Timing) / " + p.intro.length + " intro calls · " +
+              P().fmtDate(w.start) + " al " + P().fmtDate(w.end) };
+        } });
+      };
+      head("Team Development");
+      // BDRs: cada celda trae la lista (kind "bdr") para el detalle (2026-12-01).
+      var bdrRows = function (t, k) {
+        return activeMembers(t, k).map(function (b) {
+          return { kind: "bdr", email: b.email, name: b.name, team: t.team, lead: t.lead, start: b.start, end: b.end };
+        });
+      };
+      out.push({ label: "BDRs total", lvl: 0, cell: function (k) {
+        var rows = [];
+        T.forEach(function (t) { rows = rows.concat(bdrRows(t, k)); });
+        return { v: rows.length, rows: rows, m: OR_M.bdr };
+      } });
+      T.forEach(function (t) {
+        out.push({ label: t.lead, tag: t.team, lvl: 1, cell: function (k) {
+          var rows = bdrRows(t, k);
+          return { v: rows.length, rows: rows, m: OR_M.bdr, title: rows.map(function (b) { return b.name || b.email; }).join(", ") };
+        } });
+      });
+      gap();
+      count("SQLs", "sql", bothTeams, 0);
+      T.forEach(function (t) { count(t.lead, "sql", teamF(t.key), 1, { tag: t.team }); });
+      gap();
+      lq("Lead Quality % (last 30 days)", bothTeams, 0);
+      T.forEach(function (t) { lq(t.lead, teamF(t.key), 1); out[out.length - 1].tag = t.team; });
+      gap();
+      count("Intro Calls", "intro", bothTeams, 0);
+      T.forEach(function (t) { count(t.lead, "intro", teamF(t.key), 1, { tag: t.team }); });
+      head("Prospecting & Workflows");
+      [["SQLs", "sql"], ["MQLs", "intro"]].forEach(function (g, gi) {
+        if (gi) gap();
+        count(g[0], g[1], teamF(null), 0);
+        OR_SOURCES.forEach(function (s) {
+          if (s.pending) return out.push({ label: s.label, lvl: 1, pending: true });
+          count(s.label, g[1], srcF(s.key), 1, { note: s.note, muted: s.key === "other" || s.key === "none" });
+        });
+      });
+      gap();
+      // Total de esta sección = sólo Apollo + Clay (pedido de la owner, 2026-12-01).
+      lq("Lead Quality % (last 30 days)", function (r) { return r.source_bucket === "apollo" || r.source_bucket === "clay"; }, 0);
+      out[out.length - 1].tag = "Apollo + Clay";
+      ["apollo", "clay"].forEach(function (s) {
+        lq(OR_SOURCES.filter(function (x) { return x.key === s; })[0].label, srcF(s), 1);
+      });
+      return out;
+    }
+
+    function colLabel(k) {
+      if (FREQ === "week") return "Semana " + isoWeekNum(k);
+      return periodLabel(k, "month");
+    }
+
+    function render() {
+      var body = q("[data-body]");
+      q("[data-or-title]").textContent = (opts.title || "Outbound Performance Review") + " - " + FREQ_EN[FREQ];
+      Array.prototype.forEach.call(el.querySelectorAll("[data-or-freq]"), function (b) {
+        b.classList.toggle("is-on", b.getAttribute("data-or-freq") === FREQ);
+      });
+      q("[data-reset]").hidden = st.from === DEF.from && st.to === DEF.to;
+      if (st.err) { body.innerHTML = '<p class="pr-note">' + esc(st.err) + "</p>"; return; }
+      if (st.loading) { body.innerHTML = '<p class="pr-note">Cargando…</p>'; return; }
+      var ks = st.from && st.to && st.from <= st.to ? periodsBetween(st.from, st.to, FREQ) : [];
+      if (!ks.length) { body.innerHTML = '<p class="pr-note">Elegí un rango de fechas válido.</p>'; return; }
+      var curK = periodKey(today, FREQ);
+      var rows = spec();
+      body.cells = {};
+      grid = [];
+      clearSel(true);
+      var id = 0, ri = -1;
+      body.innerHTML = '<div class="or-selbar" data-selbar hidden></div>' +
+        '<div class="or-scroll"><table class="or-table"><thead><tr><th class="or-label or-corner">' +
+          '<span class="pr-note">Click o arrastrar para elegir celdas</span></th>' +
+        ks.map(function (k, ci) {
+          return '<th class="or-colhead ' + (k === curK ? "is-now" : "") + '" data-col="' + ci + '" title="Elegir toda la columna">' + esc(colLabel(k)) +
+            (FREQ === "week" ? "<small>" + esc(periodLabel(k, "week", true)) + "</small>" : "") + "</th>";
+        }).join("") + "</tr></thead><tbody>" +
+        rows.map(function (row) {
+          if (row.head) return '<tr class="or-head"><th class="or-label" colspan="' + (ks.length + 1) + '">' + esc(row.head) + "</th></tr>";
+          if (row.gap) return '<tr class="or-gap"><td colspan="' + (ks.length + 1) + '"></td></tr>';
+          var label = '<th class="or-label or-lvl' + row.lvl + (row.muted ? " is-muted" : "") + '"' +
+            (row.note ? ' title="' + esc(row.note) + '"' : "") + ">" + esc(row.label) +
+            (row.tag ? '<span class="or-tag">' + esc(row.tag) + "</span>" : "") +
+            (row.pending ? '<span class="or-tag or-tag--pending">pendiente</span>' : "") + "</th>";
+          if (row.pending) {
+            return '<tr class="or-row is-pending">' + label + ks.map(function (k) {
+              return '<td class="' + (k === curK ? "is-now" : "") + '" title="Falta definir qué Lead Source cuenta acá">–</td>';
+            }).join("") + "</tr>";
+          }
+          ri++;
+          var r = ri;
+          grid[r] = [];
+          label = label.replace('<th class="or-label', '<th data-row="' + r + '" class="or-label or-rowhead');
+          return '<tr class="or-row or-row--' + row.lvl + (row.muted ? " is-muted" : "") + '">' + label + ks.map(function (k, ci) {
+            var c = row.cell(k), cid = String(++id);
+            body.cells[cid] = { c: c, label: row.label + (row.tag ? " · " + row.tag : ""), k: k };
+            grid[r][ci] = cid;
+            var zero = c.v === 0 || c.v === "–";
+            return '<td class="or-cell ' + (k === curK ? "is-now " : "") + (zero ? "is-zero " : "") + (c.rows && c.rows.length ? "is-click" : "") + '"' +
+              ' data-cell="' + cid + '" data-r="' + r + '" data-c="' + ci + '"' + (c.title ? ' title="' + esc(c.title) + '"' : "") + ">" +
+              esc(typeof c.v === "number" ? fmtN(c.v) : c.v) + "</td>";
+          }).join("") + "</tr>";
+        }).join("") + "</tbody></table></div>";
+    }
+
+    el.addEventListener("click", function (e) {
+      var fb = e.target.closest("[data-or-freq]");
+      if (fb) {
+        var f = fb.getAttribute("data-or-freq");
+        if (f === FREQ) return;
+        RANGES[FREQ] = { from: st.from, to: st.to };
+        FREQ = f; DEF = DEFS[f];
+        st.from = RANGES[f].from; st.to = RANGES[f].to;
+        q("[data-from]").value = st.from; q("[data-to]").value = st.to;
+        try { localStorage.setItem(PREF, f); } catch (err) {}
+        return render();
+      }
+      if (e.target.closest("[data-reset]")) {
+        st.from = DEF.from; st.to = DEF.to;
+        q("[data-from]").value = st.from; q("[data-to]").value = st.to;
+        return render();
+      }
+      if (e.target.closest("[data-sel-detail]")) return selDetail();
+      if (e.target.closest("[data-sel-clear]")) return clearSel();
+      var rh = e.target.closest("[data-row]");
+      if (rh) return setSel(grid[+rh.getAttribute("data-row")] || [], e.shiftKey || e.metaKey || e.ctrlKey);
+      var chd = e.target.closest("[data-col]");
+      if (chd) {
+        var ci = +chd.getAttribute("data-col");
+        return setSel(grid.map(function (g) { return g[ci]; }), e.shiftKey || e.metaKey || e.ctrlKey);
+      }
+    });
+
+    /* ---- Selección tipo planilla (2026-11-30) ----
+       Click en una celda = su detalle. Arrastrar = rango; Shift+click = rango desde la última;
+       Cmd/Ctrl+click = sumar o sacar una celda; click en el nombre de la fila o en la semana /
+       mes = toda la fila / columna. La barra muestra la suma y «Ver detalle» junta los
+       registros de todas las celdas, sin repetir. */
+    var grid = [], sel = {}, anchor = null, drag = null;
+    function cellOf(cid) { return (q("[data-body]").cells || {})[cid]; }
+    function paintSel() {
+      Array.prototype.forEach.call(el.querySelectorAll(".or-cell"), function (td) {
+        td.classList.toggle("is-sel", !!sel[td.getAttribute("data-cell")]);
+      });
+      var bar = q("[data-selbar]");
+      if (!bar) return;
+      var ids = Object.keys(sel);
+      if (ids.length < 2) { bar.hidden = true; return; }
+      var agg = selAgg(ids);
+      bar.innerHTML = '<span class="or-selbar__n"><strong>' + ids.length + "</strong> celdas</span>" +
+        (agg.sum != null ? '<span>Suma <strong>' + fmtN(agg.sum) + "</strong></span>" : "") +
+        (agg.lq ? '<span>Lead Quality <strong>' + agg.lq + "</strong></span>" : "") +
+        '<span><strong>' + fmtN(agg.rows.length) + "</strong> " + (agg.rows.length === 1 ? agg.m.one : agg.m.many) + " (sin repetir)</span>" +
+        '<span class="or-selbar__sp"></span>' +
+        '<button type="button" class="pr-btn pr-btn--primary" data-sel-detail' + (agg.rows.length ? "" : " disabled") + '><i class="fa-solid fa-list"></i> Ver detalle</button>' +
+        '<button type="button" class="pr-btn" data-sel-clear><i class="fa-solid fa-xmark"></i> Limpiar</button>';
+      bar.hidden = false;
+    }
+    function clearSel(silent) { sel = {}; anchor = null; if (!silent) paintSel(); }
+    function setSel(cids, add) {
+      if (!add) sel = {};
+      cids.forEach(function (c) { if (c) sel[c] = true; });
+      paintSel();
+    }
+    function rect(a, b) {
+      var out = [];
+      for (var r = Math.min(a.r, b.r); r <= Math.max(a.r, b.r); r++)
+        for (var c = Math.min(a.c, b.c); c <= Math.max(a.c, b.c); c++) if (grid[r] && grid[r][c]) out.push(grid[r][c]);
+      return out;
+    }
+    function pos(td) { return { r: +td.getAttribute("data-r"), c: +td.getAttribute("data-c") }; }
+    /* Registros de las celdas elegidas, sin repetir (una intro call puede estar en varias
+       ventanas de 30 días). `sum` sólo si todas son conteos; el % se recalcula sobre la unión. */
+    function selAgg(ids) {
+      var seen = {}, rows = [], kinds = {}, ms = {}, sum = 0, allCount = true, anyPct = false, allPct = true;
+      ids.forEach(function (cid) {
+        var x = cellOf(cid);
+        if (!x) return;
+        if (x.c.pct) { anyPct = true; allCount = false; } else { allPct = false; if (typeof x.c.v === "number") sum += x.c.v; }
+        if (x.c.m) ms[x.c.m === OR_M.lq ? "lq" : x.c.m === OR_M.sql ? "sql" : x.c.m === OR_M.bdr ? "bdr" : "intro"] = true;
+        (x.c.rows || []).forEach(function (r) {
+          var key = r.kind === "bdr" ? "bdr|" + r.email : r.kind + "|" + r.contact_id + "|" + (r.deal_id || "") + "|" + (r.date || "");
+          if (seen[key]) return;
+          seen[key] = true; kinds[r.kind] = true; rows.push(r);
+        });
+      });
+      // Sólo BDRs → la lista de personas. Mezclados con SQLs / intro calls, las personas no van al detalle.
+      var onlyBdr = kinds.bdr && !kinds.sql && !kinds.intro;
+      if (!onlyBdr) rows = rows.filter(function (r) { return r.kind !== "bdr"; });
+      rows.sort(function (a, b) {
+        if (onlyBdr) return (a.team + a.name).localeCompare(b.team + b.name, "es");
+        return (a.date || "") < (b.date || "") ? -1 : (a.date || "") > (b.date || "") ? 1 : 0;
+      });
+      var m = onlyBdr ? OR_M.bdr : ms.lq ? OR_M.lq : (kinds.sql && kinds.intro) || kinds.timing ? OR_M.mix : kinds.sql ? OR_M.sql : OR_M.intro;
+      if (onlyBdr) allCount = false;  // sumar BDRs de varias semanas no dice nada: cuenta personas distintas
+      var lq = null;
+      if (anyPct && allPct) {  // sólo celdas de Lead Quality: el % sobre la unión, sin repetir
+        var n = { sql: 0, timing: 0, intro: 0 };
+        rows.forEach(function (r) { n[r.kind] = (n[r.kind] || 0) + 1; });
+        lq = lqText(n.sql + n.timing, n.intro) + " ((" + n.sql + " + " + n.timing + ") / " + n.intro + ")";
+      }
+      return { rows: rows, m: m, sum: allCount ? sum : null, lq: lq };
+    }
+    function selDetail() {
+      var ids = Object.keys(sel);
+      if (!ids.length) return;
+      var agg = selAgg(ids);
+      var labels = {}, cols = {};
+      ids.forEach(function (cid) { var x = cellOf(cid); if (x) { labels[x.label] = true; cols[x.k] = true; } });
+      var L = Object.keys(labels), C = Object.keys(cols).sort();
+      var title = (L.length === 1 ? L[0] : L.length + " filas") + " · " +
+        (C.length === 1 ? colLabel(C[0]) : colLabel(C[0]) + " a " + colLabel(C[C.length - 1]));
+      openDetail(title, fmtN(agg.rows.length) + " " + (agg.rows.length === 1 ? agg.m.one : agg.m.many) +
+        (agg.lq ? " · Lead Quality " + agg.lq : ""), agg.rows, agg.m);
+    }
+    function cellDetail(cid) {
+      var x = cellOf(cid);
+      if (!x || !x.c.rows || !x.c.rows.length) return;
+      var rows = x.c.rows.slice().sort(function (a, b) {
+        if (a.kind === "bdr") return (a.team + a.name).localeCompare(b.team + b.name, "es");
+        return (a.date || "") < (b.date || "") ? -1 : 1;
+      });
+      var sub = x.c.pct
+        ? x.c.title + ": " + x.c.v
+        : fmtN(rows.length) + " " + (rows.length === 1 ? x.c.m.one : x.c.m.many);
+      openDetail(x.label + " · " + colLabel(x.k), sub, rows, x.c.m);
+    }
+    el.addEventListener("mousedown", function (e) {
+      var td = e.target.closest(".or-cell");
+      if (!td || e.button !== 0) return;
+      e.preventDefault();  // sin selección de texto al arrastrar
+      var p = pos(td), cid = td.getAttribute("data-cell");
+      if (e.shiftKey && anchor) { setSel(rect(anchor, p), e.metaKey || e.ctrlKey); return; }
+      if (e.metaKey || e.ctrlKey) {
+        if (sel[cid]) delete sel[cid]; else sel[cid] = true;
+        anchor = p; paintSel(); return;
+      }
+      anchor = p;
+      drag = { start: p, moved: false, cid: cid };
+      setSel([cid]);
+    });
+    el.addEventListener("mouseover", function (e) {
+      if (!drag) return;
+      var td = e.target.closest(".or-cell");
+      if (!td) return;
+      var p = pos(td);
+      if (p.r !== drag.start.r || p.c !== drag.start.c) drag.moved = true;
+      if (drag.moved) setSel(rect(drag.start, p));
+    });
+    document.addEventListener("mouseup", function () {
+      if (!drag) return;
+      var d = drag;
+      drag = null;
+      // Click simple (sin arrastrar) = detalle de esa celda, como antes.
+      if (!d.moved) { clearSel(); cellDetail(d.cid); anchor = d.start; }
+    });
+    document.addEventListener("keydown", function (e) {
+      if (e.key === "Escape" && Object.keys(sel).length && !document.querySelector(".pr-drawer.is-open")) clearSel();
+    });
+    el.addEventListener("change", function (e) {
+      var t = e.target;
+      if (t.matches("[data-from]")) { st.from = t.value; render(); }
+      if (t.matches("[data-to]")) { st.to = t.value; render(); }
+    });
+
+    load();
+    return { reload: load };
+  }
+
+  /* Sección propia del menú «Outbound Review» (2026-11-30, fuera de Paneles). Sólo staff:
+     prospecting.js la muestra con ME.can_see_deals y el server frena igual (STAFF_PANELS). */
+  var orInst = null;
+  function showOutbound() {
+    var host = document.getElementById("prOutboundView");
+    if (!host) return;
+    if (orInst) return orInst.reload();
+    host.innerHTML = '<section class="pp-card"></section>';
+    orInst = OutboundReview(host.firstChild, { key: "outbound_review", title: "Outbound Performance Review" });
+  }
+
+  window.ProspectingPanels = { show: show, showOutbound: showOutbound };
 })();

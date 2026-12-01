@@ -956,7 +956,8 @@ def panel_data(key: str):
             return None
 
     with _Db() as cur:
-        denied = _gate(cur)
+        # Outbound Performance Review (2026-11-30): sólo staff, los BDRs no lo ven.
+        denied = _gate(cur, staff=key in panels.STAFF_PANELS)
         if denied:
             return denied
         out = fn(cur, _d("from"), _d("to"))
