@@ -5,11 +5,12 @@ name: HubSpot deals push (Hub -> HubSpot)
 # Sólo manda lo que difiere; un vacío del Hub no borra nada en HubSpot.
 # Corre 5 min después del de contactos: un negocio espera a que sus contactos estén en HubSpot.
 #
-# Por ahora SÓLO manual. Para prenderlo: HUBSPOT_DEAL_PUSH_ENABLED=true en App Runner y
-# descomentar el schedule. Sin la env el endpoint corre en seco (forzado_en_seco).
+# Prendido el 2026-12-02 (HUBSPOT_DEAL_PUSH_ENABLED=true en App Runner).
+# Sin la env el endpoint corre en seco (forzado_en_seco): para apagarlo de urgencia,
+# sacar la env o comentar el schedule.
 on:
-  # schedule:
-  #   - cron: "20,50 * * * *"
+  schedule:
+    - cron: "20,50 * * * *"
   workflow_dispatch:
     inputs:
       dry:

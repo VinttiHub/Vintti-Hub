@@ -723,7 +723,7 @@ HubSpot tenía con datos y el Hub no (actividades NO: la owner dijo que no hacen
 ### Envío de negocios Hub → HubSpot (`prospecting/hubspot_deals_push.py`, 2026-12-02)
 `POST /prospecting/hubspot/deals/push` (`X-Audit-Token` o admin; `?dry=1`, `?deal_id=`, `?limit=`)
 y `scripts/push_deals_to_hubspot.py`. Workflow `hubspot-deals-push.yml` (`20,50`, 5 min después
-del de contactos), **sólo manual** hasta que la owner lo prenda. Doble llave:
+del de contactos), **prendido el 2026-12-02**. Doble llave:
 `HUBSPOT_DEAL_PUSH_ENABLED=true` (sin ella, `forzado_en_seco`).
 - Huella `prospect_deals.hubspot_push_hash` (campos + etapa + ids de HubSpot de contactos/empresa +
   opp): sólo se mira un negocio cuyo lado del Hub cambió. Sin `updated_at`: `set_contacts` no lo toca.
@@ -756,7 +756,7 @@ del de contactos), **sólo manual** hasta que la owner lo prenda. Doble llave:
 La owner pidió que las empresas también se alineen (antes «empresas no»). `POST
 /prospecting/hubspot/companies/push` (`?dry=1`, `?company_id=`, `?limit=`, default 2000) y
 `scripts/push_companies_to_hubspot.py`. Workflow `hubspot-companies-push.yml` (`10,40`, `limit=1000`
-por el corte de 120 s de App Runner; 1000 en seco tardan ~8 s), **sólo manual** hasta prenderlo con
+por el corte de 120 s de App Runner; 1000 en seco tardan ~8 s), **prendido el 2026-12-02**; doble llave
 `HUBSPOT_COMPANY_PUSH_ENABLED=true`.
 - 165.029 de 165.901 empresas ya tienen id de HubSpot; 872 no (Clay nuevas, casi todas In Progress).
 - `HUB_WINS` (pisa): Prospecting Status/Owner/Start Date/Semana/Not ICP/Tier y las propiedades
