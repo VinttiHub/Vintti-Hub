@@ -53,6 +53,13 @@ DEAL_COMPARE = [
 CONTACT_FILL_ONLY = {"date_of_meeting_scheduled", "meeting_datetime", "company_name"}
 DEAL_FILL_ONLY = {"close_date"}
 INTERNAL_DOMAIN = "@vintti.com"
+# También subdominios (avisos@olympics.vintti.com apareció en el envío, 2026-12-02).
+INTERNAL_SUBDOMAIN = ".vintti.com"
+
+
+def is_internal(email: str) -> bool:
+    e = (email or "").strip().lower()
+    return e.endswith(INTERNAL_DOMAIN) or e.endswith(INTERNAL_SUBDOMAIN)
 _AR = timezone(timedelta(hours=-3))
 
 
@@ -177,7 +184,7 @@ def compare_contacts(cur, client, *, limit: int | None = None, log=None) -> dict
     todo = []
     for r in rows:
         email = (r.get("email") or "").strip().lower()
-        if email.endswith(INTERNAL_DOMAIN):
+        if is_internal(email):
             cats["interno"] += 1
             continue
         if not r.get("hubspot_contact_id") and not email:

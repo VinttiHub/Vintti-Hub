@@ -45,6 +45,8 @@ from prospecting.hubspot_compare import (
     CONTACT_COMPARE,
     CONTACT_FILL_ONLY,
     INTERNAL_DOMAIN,
+    INTERNAL_SUBDOMAIN,
+    is_internal,
     _accepts,
     _columns,
     _diffs,
@@ -207,8 +209,8 @@ def push(conn, client: HubSpotClient | None = None, *, dry_run: bool = True, con
             args.append(int(contact_id))
         else:
             where.append("NULLIF(BTRIM(email), '') IS NOT NULL")
-            where.append("LOWER(email) NOT LIKE %s")
-            args.append("%" + INTERNAL_DOMAIN)
+            where.append("LOWER(email) NOT LIKE %s AND LOWER(email) NOT LIKE %s")
+            args += ["%" + INTERNAL_DOMAIN, "%" + INTERNAL_SUBDOMAIN]
             if has_cols:
                 where.append("(hubspot_pushed_at IS NULL OR updated_at > hubspot_pushed_at)")
         cur.execute(f"SELECT {cols} FROM prospect_contacts WHERE {' AND '.join(where)} "
@@ -230,7 +232,7 @@ def push(conn, client: HubSpotClient | None = None, *, dry_run: bool = True, con
 
         for r in rows:
             email = (r.get("email") or "").strip().lower()
-            if email.endswith(INTERNAL_DOMAIN):
+            if is_internal(email):
                 stats["omitido: interno"] += 1
                 continue
             hid = str(r.get("hubspot_contact_id") or "")
