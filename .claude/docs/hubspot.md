@@ -751,3 +751,27 @@ del de contactos), **sólo manual** hasta que la owner lo prenda. Doble llave:
   **workflow de HubSpot** (AUTOMATION_PLATFORM, enrollmentId 3023778467250) se inscribió al crearse y
   vació Website URL (Deal) a los 4 s: los workflows de negocios SÍ se disparan con lo que crea el Hub.
   `to_hubspot` ahora antepone `https://` a URLs sin protocolo (HubSpot rechazaba el negocio entero).
+
+### Envío de empresas Hub → HubSpot (`prospecting/hubspot_companies_push.py`, 2026-12-02)
+La owner pidió que las empresas también se alineen (antes «empresas no»). `POST
+/prospecting/hubspot/companies/push` (`?dry=1`, `?company_id=`, `?limit=`, default 2000) y
+`scripts/push_companies_to_hubspot.py`. Workflow `hubspot-companies-push.yml` (`10,40`, `limit=1000`
+por el corte de 120 s de App Runner; 1000 en seco tardan ~8 s), **sólo manual** hasta prenderlo con
+`HUBSPOT_COMPANY_PUSH_ENABLED=true`.
+- 165.029 de 165.901 empresas ya tienen id de HubSpot; 872 no (Clay nuevas, casi todas In Progress).
+- `HUB_WINS` (pisa): Prospecting Status/Owner/Start Date/Semana/Not ICP/Tier y las propiedades
+  editables del 2026-12-01 (phone, address, zip, annual revenue, timezone, origin, tipo de vacantes).
+  `FILL_ONLY`: datos de la empresa (nombre, web, LinkedIn, descripción, industria, ciudad…, Lead
+  Source). Size no viaja (rango vs número de empleados); Lead Source «HubSpot» tampoco.
+- Prospecting Owner HubSpot es de tipo OWNER (guarda owner id): email del BDR → owner por email o
+  por nombre (`_OwnerIds`). Sin owner en HubSpot (p. ej. paula@) → `rechazados`.
+- Owner vacío en el Hub no borra el de HubSpot (contado en el resumen: 281 en la primera tanda).
+- Sin id: busca por dominio (search `domain IN`); libre → ata; de otra empresa del Hub → `revisar`;
+  nada → crea. Sin dominio no se crea.
+- Actualiza con `batch/update` de a 100; si el lote falla, de a una. Sella `hubspot_pushed_at` con
+  el `updated_at` leído (no NOW()). Columna creada sólo en corridas reales, con `lock_timeout`.
+- Primer chequeo en seco (3.000 más recientes): 2.566 a actualizar (Status 1.974, Owner 1.454,
+  Semana 1.130), 109 a crear, 316 al día, 3 con id inexistente.
+- Prueba real (2026-12-02, con OK de la owner): Guillen Pujol CPAs (115794 → HubSpot 35618132075).
+  Viajaron Semana, Status, Start Date y Owner; HubSpot quedó igual al Hub; la 2ª corrida dio
+  `sin_cambios` (el sello funciona).

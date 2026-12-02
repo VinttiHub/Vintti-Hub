@@ -133,6 +133,24 @@ class HubSpotClient:
         payload = self._request("POST", "/crm/v3/objects/deals", json=body)
         return str(payload.get("id"))
 
+    def create_company(self, properties):
+        """Crea una empresa. Scope `crm.objects.companies.write`. Devuelve el id. HubSpot no
+        deduplica empresas por API: quien llama busca antes por dominio
+        (prospecting/hubspot_companies_push.py)."""
+        props = {k: v for k, v in (properties or {}).items() if v is not None}
+        payload = self._request("POST", "/crm/v3/objects/companies", json={"properties": props})
+        return str(payload.get("id"))
+
+    def batch_update(self, object_type, items):
+        """PATCH en lote (hasta 100 por llamada). `items` = [(id, {propiedades})]. Si un registro
+        es inválido HubSpot rechaza el lote entero (HubSpotError): quien llama reintenta de a uno."""
+        items = [(str(i), {k: v for k, v in (p or {}).items() if v is not None}) for i, p in items]
+        items = [(i, p) for i, p in items if i and p]
+        for n in range(0, len(items), 100):
+            chunk = items[n:n + 100]
+            self._request("POST", f"/crm/v3/objects/{object_type}/batch/update",
+                          json={"inputs": [{"id": i, "properties": p} for i, p in chunk]})
+
     def associate_default(self, from_type, to_type, pairs):
         """Asociación por defecto (sin label) en lote vía la API v4. `pairs` = [(from_id, to_id)].
         Idempotente: asociar dos veces lo mismo no duplica."""
