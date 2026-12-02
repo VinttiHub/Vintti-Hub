@@ -40,7 +40,7 @@ No test suite is wired up in either frontend or backend.
 | `hubspot-contacts-push.yml` | `:15,:45` | `POST /prospecting/hubspot/contacts/push`: contactos Hub → HubSpot para Marketing |
 | `hubspot-deals-push.yml` | `:20,:50` | `POST /prospecting/hubspot/deals/push`: negocios Hub → HubSpot |
 | `hubspot-companies-push.yml` | `:10,:40` | `POST /prospecting/hubspot/companies/push?limit=1000`: empresas Hub → HubSpot |
-| `prospecting-workflows.yml` | :15 cada hora | `tick()` del motor de workflows |
+| `prospecting-workflows.yml` | cada hora de verdad: cadena que se relanza sola (6 ticks / 1 h en un job de ~5 h + `gh workflow run` al final, desde 2026-12-02); el `schedule` :15 sólo la rearranca si se corta | `tick()` del motor de workflows |
 | `sheet-applicants-import.yml` | cada 15 min | `POST /sheets/candidates/import` |
 | `second-interview-references.yml` | cada hora | `POST /reminders/second_interview_refs/due` |
 | `profile-completion-reminder.yml` | cada hora | `POST /reminders/profile_completion/due` |
