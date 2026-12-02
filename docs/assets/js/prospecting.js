@@ -145,7 +145,7 @@
   function ownerName(email) {
     if (!email) return "";
     // BDRs y, si no, cualquier usuario del Hub (p. ej. manuela / mia, que editan workflows).
-    var hit = (OPTS.bdrs || []).concat(OPTS.users || []).filter(function (b) { return b.email === email; })[0];
+    var hit = (OPTS.bdrs || []).concat(OPTS.users || [], OPTS.former_owners || []).filter(function (b) { return b.email === email; })[0];
     return hit ? (hit.name || hit.email) : email;
   }
 

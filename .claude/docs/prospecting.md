@@ -332,6 +332,10 @@ Código en `backend/prospecting/` (`constants.py`, `store.py`, `workflows.py`) +
   **lista de bloqueo**: `upsert_from_clay` (clay_record_id o dominio) y los syncs de HubSpot
   (`hubspot_id`) no lo recrean. Calendly sí (un lead que vuelve a agendar es nuevo). Configuración →
   «Registros eliminados» → «Permitir que vuelva» lo saca de la lista.
+- **Ex-owners en los filtros** (2026-12-02): `store.list_former_owners()` = quien ya no es BDR activo
+  pero tiene empresas o contactos a su nombre (Victoria, Abril…). Va en `options().former_owners` y en
+  `Ctx.filter_owners`: se puede FILTRAR por ellos (condiciones y ramas, «· ya no es BDR» en el chip),
+  nunca asignarlos (acciones y desplegables de owner siguen con `list_bdrs`).
 - **Alta manual de empresas (2026-11-06)**: botón «Nueva empresa» (sección Empresas) y «Crear
   empresa "…"» al final del buscador de empresa del panel del contacto (queda asociada al guardar).
   Un solo modal, `ProspectingContacts.newCompanyModal()`. `POST /prospecting/companies` →

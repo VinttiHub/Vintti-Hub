@@ -249,8 +249,11 @@ class Ctx:
     """Lo que la validación necesita saber de afuera."""
 
     def __init__(self, owners=None, workflow_ids=None, self_id=None, obj="company", users=None,
-                 deal_options=None):
+                 deal_options=None, filter_owners=None):
         self.owners = owners          # emails de BDRs (None = no chequear)
+        # Para FILTRAR (condiciones y ramas) también valen los que ya no son BDR pero tienen
+        # registros a su nombre (store.list_former_owners). Para asignar, sólo `owners`.
+        self.filter_owners = filter_owners if filter_owners is not None else owners
         self.users = users            # emails de usuarios activos (None = no chequear)
         # {campo de negocio: valores válidos} — salen de la base (None = no chequear).
         self.deal_options = deal_options
@@ -259,7 +262,7 @@ class Ctx:
         self.obj = obj
 
 
-def _allowed_values(field: dict, ctx: Ctx, obj: str | None = None):
+def _allowed_values(field: dict, ctx: Ctx, obj: str | None = None, for_filter: bool = False):
     if obj == "deal" and field["type"] == "enum":
         if ctx.deal_options is None:
             return None
@@ -267,7 +270,7 @@ def _allowed_values(field: dict, ctx: Ctx, obj: str | None = None):
     if field["type"] == "enum" or (field["type"] == "multi" and field.get("options")):
         return field.get("options") or []
     if field["type"] == "owner":
-        return ctx.owners
+        return ctx.filter_owners if for_filter else ctx.owners
     if field["type"] == "user":
         return ctx.users
     return None
@@ -293,7 +296,7 @@ def _check_rule(rule: dict, where: str, ctx: Ctx, obj: str) -> list[str]:
     if kind == "list":
         if not isinstance(v, list) or not v:
             return [f"{label}: elegí al menos un valor."]
-        allowed = _allowed_values(field, ctx, owner_obj)
+        allowed = _allowed_values(field, ctx, owner_obj, for_filter=True)
         if allowed is not None:
             bad = [x for x in v if x not in allowed]
             if bad:
@@ -753,7 +756,7 @@ def _check_branch(b: dict, where: str, ctx: Ctx) -> list[str]:
             if not isinstance(vals, list) or not vals:
                 errs.append(f"{where}, rama {i}: elegí al menos un valor.")
                 continue
-            allowed = _allowed_values(field, ctx)
+            allowed = _allowed_values(field, ctx, for_filter=True)
             if allowed is not None and any(v not in allowed for v in vals):
                 errs.append(f"{where}, rama {i}: hay un valor que no está en la lista.")
             if seen & set(vals):

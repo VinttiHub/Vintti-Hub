@@ -525,6 +525,30 @@ def list_bdrs(cur) -> list[dict]:
     return [dict(r) for r in cur.fetchall()]
 
 
+def list_former_owners(cur) -> list[dict]:
+    """Owners que ya no son BDR activos pero todavía tienen empresas o contactos a su nombre
+    (Victoria, Abril…). Sólo para FILTRAR: nunca se ofrecen para asignar (2026-12-02)."""
+    active = {b["email"] for b in list_bdrs(cur)}
+    cur.execute(
+        """
+        SELECT o.email, MAX(u.user_name) AS name, SUM(o.n)::int AS n
+          FROM (SELECT LOWER(TRIM(prospecting_owner_email)) AS email, COUNT(*) AS n
+                  FROM prospect_companies
+                 WHERE NULLIF(TRIM(prospecting_owner_email), '') IS NOT NULL
+                 GROUP BY 1
+                UNION ALL
+                SELECT LOWER(TRIM(owner_email)), COUNT(*)
+                  FROM prospect_contacts
+                 WHERE NULLIF(TRIM(owner_email), '') IS NOT NULL
+                 GROUP BY 1) o
+          LEFT JOIN users u ON LOWER(TRIM(u.email_vintti)) = o.email
+         GROUP BY o.email
+        """
+    )
+    out = [dict(r) for r in cur.fetchall() if r["email"] not in active]
+    return sorted(out, key=lambda r: (r.get("name") or r["email"]).lower())
+
+
 def has_access(cur, email: str) -> bool:
     email = (email or "").strip().lower()
     if not email:
@@ -1444,6 +1468,7 @@ def options(cur) -> dict:
         "not_icp_reasons": FIELDS_BY_KEY.get("not_icp_reason", {}).get("options") or NOT_ICP_REASONS,
         "sizes": FIELDS_BY_KEY.get("size", {}).get("options") or SIZES,
         "bdrs": bdrs,
+        "former_owners": list_former_owners(cur),
         "weeks": list_weeks(cur),
         "export_fields": {"company": export_fields("company"), "contact": export_fields("contact")},
         # Negocios (deals.py): catálogo de la ficha y pipelines del tablero. Va aparte de

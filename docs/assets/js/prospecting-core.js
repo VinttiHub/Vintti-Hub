@@ -104,7 +104,7 @@
 
   function ownerName(email) {
     if (!email) return "";
-    var hit = (OPTS.bdrs || []).concat(OPTS.users || []).filter(function (b) { return b.email === email; })[0];
+    var hit = (OPTS.bdrs || []).concat(OPTS.users || [], OPTS.former_owners || []).filter(function (b) { return b.email === email; })[0];
     return hit ? (hit.name || hit.email) : email;
   }
 

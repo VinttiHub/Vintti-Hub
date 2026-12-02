@@ -100,6 +100,16 @@
   function bdrChoices() {
     return P.options().bdrs.map(function (b) { return { value: b.email, label: b.name || b.email }; });
   }
+  /* Para FILTRAR (condiciones y ramas) también los que ya no son BDR pero todavía tienen
+     empresas o contactos a su nombre (Victoria, Abril…). Para asignar, sólo los activos. */
+  function filterChoices(f) {
+    var base = choices(f);
+    if (!f || f.type !== "owner") return base;
+    var seen = {};
+    base.forEach(function (c) { seen[c.value] = 1; });
+    return base.concat((P.options().former_owners || []).filter(function (o) { return !seen[o.email]; })
+      .map(function (o) { return { value: o.email, label: (o.name || o.email) + " · ya no es BDR" }; }));
+  }
   function choices(f) {
     if (!f) return [];
     if (f.type === "owner") return bdrChoices();
@@ -107,7 +117,7 @@
     return (f.options || []).map(function (o) { return o && typeof o === "object" ? o : { value: o, label: o }; });
   }
   function choiceLabel(f, v) {
-    var hit = choices(f).filter(function (c) { return c.value === v; })[0];
+    var hit = filterChoices(f).filter(function (c) { return c.value === v; })[0];
     return hit ? hit.label : v;
   }
   function periodLabel(k) {
@@ -1922,7 +1932,7 @@
     if (!kind) return "";
     if (kind === "list") {
       if (f && (choices(f).length || ["enum", "owner", "user", "multi"].indexOf(f.type) !== -1))
-        return chips(choices(f), v || [], 'data-rchip="' + path + '"') + ruleHint(r, f, false);
+        return chips(filterChoices(f), v || [], 'data-rchip="' + path + '"') + ruleHint(r, f, false);
       // Texto libre («Contiene cualquiera de», «Es igual a cualquiera de»…): uno por línea.
       // La aclaración es fija: el textarea no redibuja mientras se escribe.
       return '<textarea class="pr-filter__input pr-wf-list" rows="2" data-val="' + path + '" data-list="1" placeholder="Un valor por línea…"' + dis() + ">" +
@@ -2177,7 +2187,7 @@
         fieldOptions(b.field, function (x) { return x.type === "enum" || x.type === "owner" || x.type === "user"; }, true) + "</select>";
       (b.paths || []).forEach(function (p, i) {
         body += '<div class="pr-wf-bpath"><span class="pr-wf-lbl">Rama ' + (i + 1) + "</span>" +
-          chips(choices(f), p.values || [], 'data-bchip="' + id + "|" + i + '"') + pathDel(id, i, b) + "</div>";
+          chips(filterChoices(f), p.values || [], 'data-bchip="' + id + "|" + i + '"') + pathDel(id, i, b) + "</div>";
       });
     } else if (b.kind === "conditions") {
       (b.paths || []).forEach(function (p, i) {
