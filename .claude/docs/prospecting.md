@@ -467,6 +467,7 @@ Código en `backend/prospecting/` (`constants.py`, `store.py`, `workflows.py`) +
   «Contact Owner anterior (HubSpot)» (contactos) y
   «Prospecting Owner anterior (HubSpot)» (empresas, `props`). El owner real se reasigna libre. Lo
   llena `scripts/backfill_empty_from_hubspot.py` (ver hubspot.md); el sync entrante no lo escribe.
+  **Campos «Marketing (HubSpot)» y propiedades nuevas de empresa/negocio (2026-12-01)**: ver hubspot.md.
   **Not ICP Reason** (grupo «Rendimiento de Islas», 2026-11-10): `panels.not_icp_reason()` = TODAS
   las empresas con motivo (sin fecha, como HubSpot), por motivo × Prospecting Owner; sin owner =
   «Sin owner» (gris). En el front es otro componente, `ByCategory` (barras apiladas por owner + mapa

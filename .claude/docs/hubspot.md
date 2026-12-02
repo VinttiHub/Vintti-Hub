@@ -702,3 +702,20 @@ el Hub que HubSpot sí tiene; `lead_source = 'HubSpot'` en el Hub es etiqueta in
   de Prospecting de empresas (status, owner, start date, semana, Not ICP: los maneja el Hub).
 - Pain Point y Outsourced before de negocios son casillas múltiples en HubSpot y desplegable de una
   opción en el Hub: los ~73 con varias opciones no se copian (decisión pendiente: pasarlos a multi).
+
+**Campos nuevos para alinear con HubSpot (2026-12-01, pedido de la owner)** — propiedades que
+HubSpot tenía con datos y el Hub no (actividades NO: la owner dijo que no hacen falta):
+- Contactos (grupo «Marketing (HubSpot)», `props`): Lifecycle Stage, Source, Inbound MQL, Blocked
+  from MKT Emails, Deep Dive Call Completed, Scheduled By (New CRM), Pain Point (multi), Job Title,
+  LinkedIn current position, Industry (HubSpot), City, Country/Region, Time Zone y los flags
+  TOFU/MOFU/BOFU/COLDTOFU_*_sent, TOFU_2.1, new_tofu_5-7. Los nombres internos distintos van en
+  `hubspot_contacts.NATIVE`. El sync entrante los trae solo; el envío Hub → HubSpot NO los manda
+  (sólo `CONTACT_COMPARE`): son de Marketing/HubSpot.
+- Negocios: Deal Type, Deal Revenue, Currency, Company Size, Last Deep Dive (Deal), Last Closed Win Date
+  (`deal_fields.py`, con `hubspot=[…]`).
+- Empresas (`constants.FIELDS`, `props`, editables): Phone Number, Street Address, Postal Code,
+  Annual Revenue, Time Zone, Origin, Tipo de vacantes abiertas. El sync de empresas NO los trae
+  (sólo columnas): los carga `backfill_empty_from_hubspot.py` (`COMPANY_PROPS`).
+- La carga inicial de campos nuevos no deja evento por campo (`NEW_FIELDS`, es una importación).
+- Empresas sólo en HubSpot (auditoría): 4 creadas, 6 atadas por dominio a la fila de Clay; 5 son
+  duplicados en HubSpot (el Hub ya tiene ese dominio con otro id) y 2 vacías: no se importan.

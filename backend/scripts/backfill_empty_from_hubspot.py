@@ -62,6 +62,19 @@ from prospecting.rules import has_conditions  # noqa: E402
 from utils.hubspot import HubSpotClient  # noqa: E402
 
 SOURCE = "hubspot_backfill"
+# Propiedades de empresa creadas el 2026-12-01 (viven en `props`): campo del Hub -> HubSpot.
+COMPANY_PROPS = {"phone": "phone", "address": "address", "zip": "zip", "annual_revenue": "annualrevenue",
+                 "timezone": "timezone", "origin": "origin", "tipo_de_vacantes_abiertas": "tipo_de_vacantes_abiertas"}
+# Campos CREADOS el 2026-12-01: traerlos es una importación (como la de contactos, sin evento por
+# campo; si no, ~600 mil eventos de historial). (tipo, campo).
+NEW_FIELDS = {("company", k) for k in COMPANY_PROPS} | {("deal", k) for k in (
+    "deal_type", "deal_revenue", "deal_currency", "company_size", "last_deep_dive_deal", "last_closed_win_date")} | {
+    ("contact", k) for k in (
+        "lifecycle_stage", "source", "inbound_mql", "blocked_from_mkt_emails", "deep_dive_call_completed",
+        "scheduled_by_new_crm", "pain_point", "job_title", "ln_current_position", "industry", "city", "country",
+        "time_zone", "tofu_2_1_sent", "new_tofu_5_sent", "new_tofu_6_sent", "new_tofu_7_sent")} | {
+    ("contact", f"{k}_{i}_sent") for k, n in (("tofu", 6), ("mofu", 5), ("bofu", 6), ("coldtofu", 3))
+    for i in range(1, n + 1)}
 COMPANY_FIELDS_ONLY: set = set()  # --company-fields
 # Follow Up Task Owner NO (la owner, 2026-12-01: «no es importante»).
 CONTACT_LEGACY = {"owner_email": "owner_anterior"}
@@ -220,41 +233,56 @@ def _write_all(cur, writes: list[tuple], stats: Counter) -> None:
     for table, rid, cid, cols, props, kind in writes:
         for storage, d in (("col", cols), ("props", props)):
             for k, v in d.items():
-                rows.append((kind, table, rid, cid, k, storage, _dumps(v), store._fmt(v)))
+                rows.append((kind, table, rid, cid, k, storage, _dumps(v), store._fmt(v), (kind, k) in NEW_FIELDS))
     if not rows:
         return
     cur.execute("CREATE TEMP TABLE _bf (kind TEXT, tbl TEXT, rid INT, cid INT, field TEXT, storage TEXT, "
-                "val JSONB, ev TEXT) ON COMMIT DROP")
+                "val JSONB, ev TEXT, noev BOOLEAN) ON COMMIT DROP")
     cur.execute("CREATE TEMP TABLE _bf_done (tbl TEXT, rid INT, field TEXT) ON COMMIT DROP")
     execute_values(cur, "INSERT INTO _bf VALUES %s", rows, page_size=2000)
-    cur.execute("SELECT DISTINCT tbl, field, storage FROM _bf ORDER BY tbl, field")
+    cur.execute("CREATE INDEX ON _bf (tbl, storage, field)")
+    cur.execute("CREATE INDEX ON _bf (tbl, rid)")
+    # Columnas: un UPDATE por campo.
+    cur.execute("SELECT DISTINCT tbl, field FROM _bf WHERE storage = 'col' ORDER BY tbl, field")
     for g in cur.fetchall():
-        tbl, field, storage = g["tbl"], g["field"], g["storage"]
-        if storage == "col":
-            cur.execute("SELECT format_type(atttypid, atttypmod) AS t FROM pg_attribute "
-                        "WHERE attrelid = %s::regclass AND attname = %s AND NOT attisdropped", (tbl, field))
-            ty = cur.fetchone()["t"]
-            setter = f"{field} = (b.val #>> '{{}}')::{ty}"
-            guard = f"NULLIF(t.{field}::text, '') IS NULL"
-            params = [tbl, field]
-        else:
-            setter = "props = COALESCE(t.props, '{}'::jsonb) || jsonb_build_object(b.field, b.val)"
-            guard = ("(t.props -> b.field IS NULL OR t.props ->> b.field = '' "
-                     "OR t.props -> b.field = '[]'::jsonb OR t.props -> b.field = 'null'::jsonb)")
-            params = [tbl, field]
+        tbl, field = g["tbl"], g["field"]
+        cur.execute("SELECT format_type(atttypid, atttypmod) AS t FROM pg_attribute "
+                    "WHERE attrelid = %s::regclass AND attname = %s AND NOT attisdropped", (tbl, field))
+        ty = cur.fetchone()["t"]
         cur.execute(
-            f"WITH u AS (UPDATE {tbl} t SET {setter} FROM _bf b "
-            f"WHERE b.tbl = %s AND b.field = %s AND b.storage = '{storage}' AND t.id = b.rid AND {guard} "
-            f"RETURNING t.id) INSERT INTO _bf_done SELECT %s, id, %s FROM u",
-            params + [tbl, field],
+            f"WITH u AS (UPDATE {tbl} t SET {field} = (b.val #>> '{{}}')::{ty} FROM _bf b "
+            f"WHERE b.tbl = %s AND b.field = %s AND b.storage = 'col' AND t.id = b.rid "
+            f"AND NULLIF(t.{field}::text, '') IS NULL RETURNING t.id) INSERT INTO _bf_done SELECT %s, id, %s FROM u",
+            (tbl, field, tbl, field),
         )
-        stats[f"escritos: {tbl}.{field}"] += cur.rowcount
+    # props: UNA escritura por registro con todos sus campos (sólo los que siguen vacíos).
+    cur.execute("SELECT DISTINCT tbl FROM _bf WHERE storage = 'props'")
+    for tbl in [r["tbl"] for r in cur.fetchall()]:
+        cur.execute(
+            f"""
+            WITH x AS (
+                SELECT b.rid, jsonb_object_agg(b.field, b.val) AS patch, array_agg(b.field) AS fields
+                  FROM _bf b JOIN {tbl} t ON t.id = b.rid
+                 WHERE b.tbl = %s AND b.storage = 'props'
+                   AND (t.props -> b.field IS NULL OR t.props ->> b.field = ''
+                        OR t.props -> b.field IN ('[]'::jsonb, 'null'::jsonb))
+                 GROUP BY b.rid),
+            u AS (UPDATE {tbl} t SET props = COALESCE(t.props, '{{}}'::jsonb) || x.patch FROM x
+                   WHERE t.id = x.rid RETURNING t.id, x.fields)
+            INSERT INTO _bf_done SELECT %s, id, unnest(fields) FROM u
+            """,
+            (tbl, tbl),
+        )
+    cur.execute("SELECT tbl, field, COUNT(*) AS n FROM _bf_done GROUP BY tbl, field")
+    for r in cur.fetchall():
+        stats[f"escritos: {r['tbl']}.{r['field']}"] += r["n"]
     cur.execute(
         """
         INSERT INTO prospect_company_events (company_id, actor, source, field, old_value, new_value, contact_id, deal_id)
         SELECT CASE WHEN b.kind = 'company' THEN b.rid ELSE b.cid END, NULL, %s, b.field, NULL, b.ev,
                CASE WHEN b.kind = 'contact' THEN b.rid END, CASE WHEN b.kind = 'deal' THEN b.rid END
           FROM _bf b JOIN _bf_done d ON d.tbl = b.tbl AND d.rid = b.rid AND d.field = b.field
+         WHERE NOT b.noev
         """,
         (SOURCE,),
     )
@@ -392,16 +420,20 @@ def deals(run: Run, client: HubSpotClient) -> Counter:
 # --------------------------------------------------------------------------- #
 def companies(run: Run, client: HubSpotClient, log) -> Counter:
     cur, stats = run.cur, Counter()
-    mapping, owner_prop, _ = hs_companies.resolve_mapping(client)
+    mapping, owner_prop, metas = hs_companies.resolve_mapping(client)
     owner = hs_companies.OwnerResolver(owner_prop, client.list_owners(), store.list_bdrs(cur))
     fields = [c for c in hs_companies.sync_fields(mapping) if c not in COMPANY_SKIP]
     if COMPANY_FIELDS_ONLY:
         fields = [c for c in fields if c in COMPANY_FIELDS_ONLY]
     owner_or = "" if COMPANY_FIELDS_ONLY else " OR NULLIF(prospecting_owner_email, '') IS NULL"
+    cprops = {k: v for k, v in COMPANY_PROPS.items() if not COMPANY_FIELDS_ONLY or k in COMPANY_FIELDS_ONLY}
+    if cprops:
+        owner_or += "".join(f" OR NULLIF(props->>'{k}', '') IS NULL" for k in cprops)
     empty_any = " OR ".join(f"NULLIF({c}::text, '') IS NULL" for c in fields)
     # Sólo QUÉ campo está vacío, no el texto: bajar descripciones/keywords de ~165 k empresas
     # tardaba más de 25 minutos (2026-12-01).
-    flags = ", ".join(f"(NULLIF({c}::text, '') IS NULL) AS \"e_{c}\"" for c in fields)
+    flags = ", ".join([f"(NULLIF({c}::text, '') IS NULL) AS \"e_{c}\"" for c in fields]
+                      + [f"(NULLIF(props->>'{k}', '') IS NULL) AS \"e_{k}\"" for k in cprops])
     cur.execute(
         f"SELECT id, name, hubspot_company_id, props->>'{COMPANY_LEGACY}' AS legacy, {flags} "
         f"FROM prospect_companies "
@@ -412,12 +444,14 @@ def companies(run: Run, client: HubSpotClient, log) -> Counter:
     for r in cur.fetchall():
         d = {"id": r["id"], "name": r["name"], "hubspot_company_id": r["hubspot_company_id"],
              COMPANY_LEGACY: r["legacy"]}
-        d.update({c: (None if r[f"e_{c}"] else "(tiene valor)") for c in fields})
+        d.update({c: (None if r[f"e_{c}"] else "(tiene valor)") for c in list(fields) + list(cprops)})
         rows.append(d)
     cleared = _cleared(cur, "company", [r["id"] for r in rows])
     run.conn.rollback()
     log(f"empresas con algún vacío: {len(rows)}")
-    props = sorted({x for c in fields for x in mapping.get(c, [])} | {owner_prop["name"]})
+    props = sorted({x for c in fields for x in mapping.get(c, [])} | {owner_prop["name"]} | set(cprops.values()))
+    meta = {m["name"]: m for m in metas}
+    from prospecting.constants import FIELDS_BY_KEY
     touched = []
     for i in range(0, len(rows), 1000):
         chunk = rows[i:i + 1000]
@@ -439,6 +473,22 @@ def companies(run: Run, client: HubSpotClient, log) -> Counter:
                     stats[f"{k}: vaciado a mano en el Hub (se respeta)"] += 1
                     continue
                 col_patch[k] = v
+                stats[f"{k}: rellenado"] += 1
+                run.note("empresa", r["id"], r.get("name"), k, v, "relleno")
+            hp = rec.get("properties") or {}
+            for k, hs_name in cprops.items():
+                raw = hp.get(hs_name)
+                if raw in (None, "") or not _empty(before.get(k)):
+                    continue
+                opts = {str(o.get("value")): o.get("label") for o in (meta.get(hs_name) or {}).get("options") or []}
+                try:
+                    v = store.clean_contact_value(FIELDS_BY_KEY[k], opts.get(str(raw), raw))
+                except ValueError:
+                    stats[f"{k}: valor de HubSpot que el Hub no acepta (no se copia)"] += 1
+                    continue
+                if _empty(v):
+                    continue
+                prop_patch[k] = v
                 stats[f"{k}: rellenado"] += 1
                 run.note("empresa", r["id"], r.get("name"), k, v, "relleno")
             for k in invalid & set(fields):

@@ -56,6 +56,15 @@ NATIVE = {
     "linkedin_url": ["hs_linkedin_url"],
     "company_name": ["company"],
     "state_region": ["state"],
+    # 2026-12-01: campos nuevos con otro nombre interno en HubSpot.
+    "lifecycle_stage": ["lifecyclestage"],
+    "time_zone": ["hs_timezone"],
+    "job_title": ["jobtitle"],
+    "ln_current_position": ["lh_current_position"],
+    "country": ["country"],
+    "city": ["city"],
+    "industry": ["industry"],
+    "tofu_2_1_sent": ["tofu_21_sent"],
 }
 ALWAYS = ["email", "firstname", "lastname", "createdate", "lastmodifieddate"]
 _PERSON_TYPES = ("owner", "user")

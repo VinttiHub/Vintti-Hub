@@ -60,6 +60,15 @@ DEAL_FIELDS = [
     _f("amount", "Cantidad (US$)", "number", G[0], storage="col", hubspot=["amount"]),
     _f("close_date", "Fecha de cierre", "date", G[0], storage="col", hubspot=["closedate"]),
     _f("description", "Descripción", "longtext", G[0], hubspot=["description"]),
+    # 2026-12-01 (pedido de la owner, «todo alineado»): tenían datos en HubSpot y no en el Hub.
+    _f("deal_type", "Deal Type", "enum", G[0], ["New Business", "Existing Business"], hubspot=["dealtype"]),
+    _f("deal_revenue", "Deal Revenue", "number", G[0], hubspot=["deal_revenue"]),
+    _f("deal_currency", "Currency", "text", G[0], hubspot=["deal_currency_code"]),
+    _f("company_size", "Company Size", "enum", G[0],
+       ["1-10", "11-50", "51-200", "201-500", "501-1000", "1001-5000", "5001-10000", "10001+"],
+       hubspot=["company_size"]),
+    _f("last_deep_dive_deal", "Last Deep Dive (Deal)", "date", G[0], hubspot=["current_deep_dive_deal"]),
+    _f("last_closed_win_date", "Last Closed Win Date", "date", G[0], hubspot=["last_closed_win_date"]),
     # ---- Calificación (lo que HubSpot pide al pasar a SQL) ------------------ #
     _f("role_to_hire", "Role to hire", "text", G[1],
        hubspot=["role_to_hire", "Role to hire", "Role To Hire (Deal)"],

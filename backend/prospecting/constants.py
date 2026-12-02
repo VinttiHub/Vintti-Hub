@@ -97,7 +97,8 @@ CLAY_FIELDS = (
 
 # Lo que se puede editar desde la página. Lista (no tupla): properties.refresh() le suma en el
 # lugar las propiedades nuevas de empresa que se crean desde la página.
-EDITABLE_FIELDS = list(BDR_FIELDS + ("lead_source", "prospecting_owner_anterior"))
+EDITABLE_FIELDS = list(BDR_FIELDS + ("lead_source", "prospecting_owner_anterior", "phone", "address", "zip",
+                                     "annual_revenue", "timezone", "origin", "tipo_de_vacantes_abiertas"))
 
 # Crean, editan, ocultan y borran propiedades de empresas / contactos / negocios desde
 # Configuración → Propiedades (prospecting/properties.py). Pedido de la owner, 2026-11-25:
@@ -164,6 +165,17 @@ FIELDS = [
     {"key": "state", "label": "Estado", "type": "text"},
     {"key": "country", "label": "Pais", "type": "text"},
     {"key": "hubspot_company_id", "label": "Id de la empresa (HubSpot)", "type": "text"},
+    # 2026-12-01 (pedido de la owner, «todo alineado»): tenían datos en HubSpot y no en el Hub.
+    # Viven en `props`; los trae scripts/backfill_empty_from_hubspot.py (COMPANY_PROPS).
+    {"key": "phone", "label": "Phone Number", "type": "text", "storage": "props"},
+    {"key": "address", "label": "Street Address", "type": "text", "storage": "props"},
+    {"key": "zip", "label": "Postal Code", "type": "text", "storage": "props"},
+    {"key": "annual_revenue", "label": "Annual Revenue", "type": "number", "storage": "props"},
+    {"key": "timezone", "label": "Time Zone", "type": "text", "storage": "props"},
+    {"key": "origin", "label": "Origin", "type": "enum", "storage": "props",
+     "options": ["Website Organic", "Referral", "Social Media", "AI", "Webinar", "Paid Media", "Event", "Outbound",
+                 "NA", "Import", "Press Action", "Connected Inbox", "Other"]},
+    {"key": "tipo_de_vacantes_abiertas", "label": "Tipo de vacantes abiertas", "type": "longtext", "storage": "props"},
     {"key": "created_at", "label": "Fecha de creación", "type": "date"},
 ]
 FIELDS_BY_KEY = {f["key"]: f for f in FIELDS}

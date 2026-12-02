@@ -280,7 +280,9 @@ def audit_companies(cur, client, log=None) -> dict:
     owner = hs_companies.OwnerResolver(owner_prop, client.list_owners(), store.list_bdrs(cur))
     labels = {m["name"]: m.get("label") for m in metas}
     editable = {m["name"] for m in metas if _editable(m)}
-    mapped = {p for pl in mapping.values() for p in pl} | {owner_prop["name"]}
+    # + las propiedades de empresa creadas el 2026-12-01 (props; scripts/backfill_empty_from_hubspot.py).
+    mapped = {p for pl in mapping.values() for p in pl} | {owner_prop["name"]} | {
+        "phone", "address", "zip", "annualrevenue", "timezone", "origin", "tipo_de_vacantes_abiertas"}
     keys = [c for c in hs_companies.sync_fields(mapping) if c != "prospecting_owner_email"] + ["prospecting_owner_email"]
     types = {"prospecting_start_date": "date", "founded_year": "number", "open_jobs": "number", "remote_jobs": "number"}
     props = sorted(editable | mapped)

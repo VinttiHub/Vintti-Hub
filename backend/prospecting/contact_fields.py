@@ -67,6 +67,10 @@ CONTACT_GROUPS = [
     "Atribución / UTMs",
     "Email marketing",
     "Referidos y créditos",
+    # 2026-12-01 (pedido de la owner, «todo alineado»): propiedades que HubSpot tenía con datos
+    # y el Hub no. Las trae el sync / scripts/backfill_empty_from_hubspot.py; no viajan de vuelta
+    # (el envío de contactos sólo manda CONTACT_COMPARE).
+    "Marketing (HubSpot)",
 ]
 
 
@@ -211,7 +215,7 @@ CONTACT_FIELDS = [
     _f("talent_drop_subscription", "Talent Drop Subscription", "enum", G[9], ["Admitted", "Denied"]),
     _f("marketing_contact_status", "Marketing contact status", "enum", G[9],
        ["Marketing contact", "Non-marketing contact"]),
-    *[_f(f"new_tofu_{i}_sent", f"new_tofu_{i}_sent", "bool", G[9]) for i in range(1, 5)],
+    *[_f(f"new_tofu_{i}_sent", f"new_tofu_{i}_sent", "bool", G[9]) for i in range(1, 8)],
     *[_f(f"new_mofu_{i}_sent", f"new_mofu_{i}_sent", "bool", G[9]) for i in range(1, 6)],
     *[_f(f"new_bofu_{i}_sent", f"new_bofu_{i}_sent", "bool", G[9]) for i in range(1, 6)],
     # ---- Referidos y créditos ---------------------------------------------- #
@@ -225,6 +229,31 @@ CONTACT_FIELDS = [
     # Casillas múltiples en HubSpot, pero la planilla no trae sus opciones: texto
     # libre hasta que las pasen.
     _f("mkt_collab", "MKT Collab", "longtext", G[10]),
+    # ---- Marketing (HubSpot), 2026-12-01 ------------------------------------ #
+    _f("lifecycle_stage", "Lifecycle Stage", "enum", G[11],
+       ["Subscriber", "Lead", "MQL (MKT)", "MQL (BDR)", "SQL (AE)", "Active Client", "Evangelist", "Other",
+        "DQL", "Archived Lead"]),
+    _f("source", "Source", "enum", G[11],
+       ["Likedin", "SEO", "Referral", "Community", "AI", "Webinar", "Cold Email", "Newsletter", "Paid",
+        "Lead Magnet", "Chatbot"]),
+    _f("inbound_mql", "Inbound MQL", "bool", G[11]),
+    _f("blocked_from_mkt_emails", "Blocked from MKT Emails", "bool", G[11]),
+    _f("deep_dive_call_completed", "Deep Dive Call Completed", "bool", G[11]),
+    _f("scheduled_by_new_crm", "Scheduled By (New CRM)", "text", G[11]),
+    # La planilla de 2026-10-07 la marcaba DESACTIVADA; vuelve para alinear con HubSpot.
+    _f("pain_point", "Pain Point", "multi", G[11],
+       ["Time zone", "Cultural fit", "No real pain point", "No knowledge/time to search", "High salary"]),
+    _f("job_title", "Job Title", "text", G[11]),
+    _f("ln_current_position", "LinkedIn current position", "text", G[11],
+       description="El cargo que trajo LinkedIn Helper (HubSpot: ln_current_position)."),
+    _f("industry", "Industry (HubSpot)", "text", G[11],
+       description="Texto libre de HubSpot. La lista del Hub es «Industria»."),
+    _f("city", "City", "text", G[11]),
+    _f("country", "Country/Region", "text", G[11]),
+    _f("time_zone", "Time Zone", "text", G[11]),
+    *[_f(f"{k}_{i}_sent", f"{k.upper()}_{i}_sent", "bool", G[11])
+      for k, n in (("tofu", 6), ("mofu", 5), ("bofu", 6), ("coldtofu", 3)) for i in range(1, n + 1)],
+    _f("tofu_2_1_sent", "TOFU_2.1_sent", "bool", G[11]),
 ]
 CONTACT_FIELDS_BY_KEY = {f["key"]: f for f in CONTACT_FIELDS}
 CONTACT_COLUMNS = [f["key"] for f in CONTACT_FIELDS if f["storage"] == "col"]
