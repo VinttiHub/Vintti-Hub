@@ -153,6 +153,13 @@ def to_hubspot(meta: dict | None, ftype: str | None, value, owners: _Owners):
         return dt.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z"), None
     if isinstance(value, (list, tuple)):
         return ";".join(str(x) for x in value), None
+    if ftype == "url":
+        # HubSpot rechaza el registro entero (INVALID_URL) si falta el protocolo, y el Hub
+        # guarda «getlawbox.com» tal cual se tipeó (2026-12-02).
+        text = str(value).strip()
+        if text and "://" not in text:
+            text = "https://" + text
+        return text, None
     return str(value), None
 
 

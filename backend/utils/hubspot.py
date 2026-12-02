@@ -122,6 +122,28 @@ class HubSpotClient:
             raise
         return str(payload.get("id")), True
 
+    def create_deal(self, properties, associations=None):
+        """Crea un negocio con sus asociaciones en el mismo POST. Scope `crm.objects.deals.write`.
+        Devuelve el id. Lo usa prospecting/hubspot_deals_push.py, que antes busca uno
+        existente asociado a los mismos contactos (HubSpot no deduplica negocios)."""
+        props = {k: v for k, v in (properties or {}).items() if v is not None}
+        body = {"properties": props}
+        if associations:
+            body["associations"] = associations
+        payload = self._request("POST", "/crm/v3/objects/deals", json=body)
+        return str(payload.get("id"))
+
+    def associate_default(self, from_type, to_type, pairs):
+        """Asociación por defecto (sin label) en lote vía la API v4. `pairs` = [(from_id, to_id)].
+        Idempotente: asociar dos veces lo mismo no duplica."""
+        pairs = [(str(a), str(b)) for a, b in pairs if a and b]
+        for i in range(0, len(pairs), 100):
+            chunk = pairs[i:i + 100]
+            self._request(
+                "POST", f"/crm/v4/associations/{from_type}/{to_type}/batch/associate/default",
+                json={"inputs": [{"from": {"id": a}, "to": {"id": b}} for a, b in chunk]},
+            )
+
     def _update_object(self, object_type, object_id, properties):
         if not object_id:
             raise HubSpotError(f"update de {object_type} necesita un id")

@@ -1,0 +1,45 @@
+name: HubSpot deals push (Hub -> HubSpot)
+
+# Negocios del Hub -> HubSpot para Marketing (2026-12-02). Ver
+# backend/prospecting/hubspot_deals_push.py y .claude/docs/hubspot.md.
+# Sólo manda lo que difiere; un vacío del Hub no borra nada en HubSpot.
+# Corre 5 min después del de contactos: un negocio espera a que sus contactos estén en HubSpot.
+#
+# Por ahora SÓLO manual. Para prenderlo: HUBSPOT_DEAL_PUSH_ENABLED=true en App Runner y
+# descomentar el schedule. Sin la env el endpoint corre en seco (forzado_en_seco).
+on:
+  # schedule:
+  #   - cron: "20,50 * * * *"
+  workflow_dispatch:
+    inputs:
+      dry:
+        description: "En seco (1) o real (0)"
+        default: "1"
+
+concurrency:
+  group: hubspot-deals-push
+  cancel-in-progress: false
+
+jobs:
+  push:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Mandar negocios a HubSpot
+        run: |
+          set -uo pipefail
+          dry="${{ github.event.inputs.dry || '0' }}"
+          code=$(curl -sS -o push.json -w "%{http_code}" -X POST \
+            --retry 2 --retry-delay 15 \
+            -H "Content-Type: application/json" \
+            -H "X-Audit-Token: ${{ secrets.DASHBOARD_AUDIT_TOKEN }}" \
+            -d "{}" \
+            "https://7m6mw95m8y.us-east-2.awsapprunner.com/prospecting/hubspot/deals/push?dry=${dry}")
+          cat push.json; echo
+          if [ "$code" != "200" ]; then
+            echo "::error::El envío devolvió HTTP $code"
+            exit 1
+          fi
+          if grep -q '"sin_scope"' push.json; then
+            echo "::error::Falta crm.objects.deals.write en la app privada de HubSpot."
+            exit 1
+          fi

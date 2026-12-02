@@ -641,8 +641,8 @@ Decisiones para el envío (2026-12-01): **un campo vacío en el Hub no borra nad
 
 ### Envío de contactos Hub → HubSpot (`prospecting/hubspot_contacts_push.py`)
 `POST /prospecting/hubspot/contacts/push` (`X-Audit-Token` o admin; `?dry=1`, `?contact_id=`,
-`?limit=`) y `scripts/push_contacts_to_hubspot.py`. Workflow `hubspot-contacts-push.yml`, por
-ahora **sólo manual** (el schedule está comentado).
+`?limit=`) y `scripts/push_contacts_to_hubspot.py`. Workflow `hubspot-contacts-push.yml`,
+**prendido el 2026-12-02** (`15,45 * * * *` + `HUBSPOT_CONTACT_PUSH_ENABLED=true` en App Runner).
 - Mira los contactos con `updated_at > hubspot_pushed_at` (o nunca enviados). Columnas propias en
   `_ensure_contact_push_columns()`, que corre **sólo en corridas reales** (en seco no hay DDL).
 - Lee el contacto de HubSpot (`batch_read`, por id y después por email) y PATCHea **sólo los campos
@@ -719,3 +719,35 @@ HubSpot tenía con datos y el Hub no (actividades NO: la owner dijo que no hacen
 - La carga inicial de campos nuevos no deja evento por campo (`NEW_FIELDS`, es una importación).
 - Empresas sólo en HubSpot (auditoría): 4 creadas, 6 atadas por dominio a la fila de Clay; 5 son
   duplicados en HubSpot (el Hub ya tiene ese dominio con otro id) y 2 vacías: no se importan.
+
+### Envío de negocios Hub → HubSpot (`prospecting/hubspot_deals_push.py`, 2026-12-02)
+`POST /prospecting/hubspot/deals/push` (`X-Audit-Token` o admin; `?dry=1`, `?deal_id=`, `?limit=`)
+y `scripts/push_deals_to_hubspot.py`. Workflow `hubspot-deals-push.yml` (`20,50`, 5 min después
+del de contactos), **sólo manual** hasta que la owner lo prenda. Doble llave:
+`HUBSPOT_DEAL_PUSH_ENABLED=true` (sin ella, `forzado_en_seco`).
+- Huella `prospect_deals.hubspot_push_hash` (campos + etapa + ids de HubSpot de contactos/empresa +
+  opp): sólo se mira un negocio cuyo lado del Hub cambió. Sin `updated_at`: `set_contacts` no lo toca.
+- Campos: todo `DEAL_FIELDS` con propiedad escribible en HubSpot (las calculadas/readOnly no), sólo lo
+  que difiere y el Hub tiene con valor. `FILL_ONLY` (sólo rellena): Close Date, Amount, SQL Date, NDA
+  Sent/Signed, First Deep Dive, Last Deep Dive, Last Closed Win (pisar fechas movería SQLs de mes).
+- Etapa: sólo hacia adelante; nunca sale de Closed Won; un Closed Lost de HubSpot no se reabre
+  (`REOPEN_LOST`, sale en `revisar`); cambio de pipeline → `revisar`. Al cerrar perdido manda
+  `closedate` = Closed Lost Date del Hub (HubSpot estampa hoy). `hs_v2_date_entered_*` igual queda
+  con la fecha del envío (la pone HubSpot, no se puede escribir).
+- Con oportunidad: montos, datos del hire, Signed y Closed Won los sigue mandando el push de opps
+  (`OPP_OWNED`, `OPP_STAGES`). **Closed Lost sí va desde acá**: el push de opps sólo sale al mover la
+  etapa y dejó 53 negocios abiertos en HubSpot con la opp perdida (primer chequeo: 76 a cerrar).
+- Crear: espera `MIN_AGE_HOURS` (24 h; HubSpot todavía crea negocios con workflows y el sync
+  entrante los adopta) y que todos sus contactos tengan id de HubSpot. Antes busca en HubSpot un
+  negocio del mismo pipeline asociado a sus contactos, ±14 días: libre → se ata; atado a otro
+  negocio del Hub → `revisar` (duplicado del Hub, no se crea otro). Crea con asociaciones a
+  contactos (typeId 3) y empresa Primary (5) en el mismo POST. Graba `hubspot_deal_id` en el
+  negocio y, si la opp no tenía, en `opportunity` (si no, el sync de opps crearía otra).
+- Asociaciones: agrega contactos que faltan y la empresa si no tiene ninguna. Nunca borra.
+- No viajan negocios con algún contacto @vintti.com (p. ej. 536 «vintti», de prueba).
+- Primer chequeo en seco (2026-12-02): 593 negocios; 264 sin cambios, 310 a actualizar, 11 a crear,
+  4 duplicados del Hub (JetVoy 597, ApparelWorks 620, Lai and associates 622, Avanti 623).
+- Prueba real (2026-12-02): LawBOX (628) → deal 69000809219, con contacto y empresa Primary. Un
+  **workflow de HubSpot** (AUTOMATION_PLATFORM, enrollmentId 3023778467250) se inscribió al crearse y
+  vació Website URL (Deal) a los 4 s: los workflows de negocios SÍ se disparan con lo que crea el Hub.
+  `to_hubspot` ahora antepone `https://` a URLs sin protocolo (HubSpot rechazaba el negocio entero).

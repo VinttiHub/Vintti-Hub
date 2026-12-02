@@ -2175,6 +2175,31 @@ def hubspot_contacts_push():
     return jsonify(_json_safe(report))
 
 
+@bp.post("/hubspot/deals/push")
+def hubspot_deals_push():
+    """Negocios Hub -> HubSpot, para Marketing (prospecting/hubspot_deals_push.py, 2026-12-02).
+
+    Cron (X-Audit-Token) o la owner. `?dry=1` = qué mandaría, sin escribir. Aun sin `dry`, sin
+    HUBSPOT_DEAL_PUSH_ENABLED=true corre en seco (`forzado_en_seco`). `?deal_id=` = uno solo."""
+    from prospecting import hubspot_deals_push as hs_push
+
+    by_cron = _token_ok("DASHBOARD_AUDIT_TOKEN", "X-Audit-Token")
+    if not by_cron and not _is_admin(_current_email()):
+        return jsonify({"error": "forbidden"}), 403
+    dry = request.args.get("dry") in ("1", "true")
+    try:
+        limit = max(1, min(2000, int(request.args.get("limit") or 300)))
+        deal_id = int(request.args["deal_id"]) if request.args.get("deal_id") else None
+    except ValueError:
+        return jsonify({"error": "limit / deal_id inválidos"}), 400
+    conn = get_connection()
+    try:
+        report = hs_push.push(conn, dry_run=dry, deal_id=deal_id, limit=limit)
+    finally:
+        conn.close()
+    return jsonify(_json_safe(report))
+
+
 @bp.get("/hubspot/sync-deals/last")
 def hubspot_deals_sync_last():
     from prospecting import hubspot_companies as hs_companies
