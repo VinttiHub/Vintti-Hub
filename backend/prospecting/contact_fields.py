@@ -99,6 +99,13 @@ CONTACT_FIELDS = [
     _f("corporate_phone", "Corporate Phone", "phone", G[0]),
     _f("owner_email", "Contact Owner", "user", G[0], storage="col",
        description="La persona a cargo del contacto (follow up u otra razón)."),
+    # 2026-12-01 (pedido de la owner): el Contact Owner que HubSpot tenía y que ya no es
+    # usuario del Hub (gente que se fue). Queda guardado acá, así no se pierde, y el Contact
+    # Owner se puede reasignar. Lo llena scripts/backfill_empty_from_hubspot.py. Ningún sync
+    # lo manda a HubSpot (no tiene propiedad allá).
+    _f("owner_anterior", "Contact Owner anterior (HubSpot)", "text", G[0],
+       description="Quién era el Contact Owner en HubSpot cuando esa persona ya no está en el Hub. "
+                   "Es histórico: el Contact Owner de arriba se puede asignar a otra persona."),
     _f("state_region", "State/Region", "text", G[0]),
     # ---- Calificación ------------------------------------------------------ #
     _f("lead_life", "Lead Life", "enum", G[1], LEAD_LIFE, storage="col",

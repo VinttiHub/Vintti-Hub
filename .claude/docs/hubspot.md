@@ -668,3 +668,37 @@ ahora **sólo manual** (el schedule está comentado).
   sync entrante recrearía como real un contacto de prueba que HubSpot vuelve a tocar.
 - `scripts/backfill_deal_channels_from_hubspot.py --apply` (corrido): Origin/Conversion Channel de
   HubSpot a los ~118 negocios del Hub que los tenían vacíos. Directo a `props`, sin prop_sync.
+
+**Auditoría completa (2026-12-01)**: `scripts/audit_hubspot_coverage.py` → `prospecting/hubspot_audit.py`
+(read-only; empresas ~25 min). Mide en los dos sentidos: registros de un solo lado, TODOS los
+campos mapeados, propiedades editables de HubSpot sin campo en el Hub, asociaciones. Hallazgos:
+el Hub no tiene actividades (297 notas, 5.677 llamadas, 2.543 reuniones, 16.850 tareas);
+2.593 contactos tienen empresa en el Hub y no en HubSpot; ~120 negocios con 10+ campos vacíos en
+el Hub que HubSpot sí tiene; `lead_source = 'HubSpot'` en el Hub es etiqueta interna (no diferencia).
+
+**Relleno de vacíos + owners anteriores (2026-12-01)**: `scripts/backfill_empty_from_hubspot.py`
+(en seco por defecto, `--apply`, `--only`, `--out`; se puede repetir).
+- Campo del Hub vacío + valor válido en HubSpot → se copia. Nunca pisa. No rellena un campo que una
+  persona vació a mano (evento que lo dejó vacío), ni la fecha/motivos de Closed Lost (Closed Won)
+  de un negocio que en el Hub no está en esa etapa, ni Lead Source de empresas.
+- Company size de contacto: HubSpot usa rangos propios («2-10», «21-50», «60»); entra sólo si cae
+  ENTERO en un rango del Hub. «No data», «Small» no se adivinan.
+- Size de empresa: `hubspot_companies.size_of()` traduce el rango de HubSpot «2-10» → «1-10» (cae
+  entero; antes 2.280 empresas quedaban sin Size). Lo usa también el sync entrante.
+- Ya aplicado el 2026-12-01: 295 negocios, 3.191 + 2.280 empresas, 1.355 contactos. Nadie empezó
+  a cumplir un workflow por el relleno (se marca sólo lo que cumple después y no antes).
+- **Owners de gente que ya no está**: el sync los dejaba vacíos (Contact Owner / Follow Up Task
+  Owner exigen usuario del Hub; Prospecting Owner, BDR activo). Ahora quedan como texto
+  «Nombre (email)» en `owner_anterior` (contactos, `props`) y `prospecting_owner_anterior`
+  (empresas, `props`, editable). Follow Up Task Owner NO (la owner: «no es importante»). El owner real queda libre para
+  reasignar; como un vacío del Hub nunca borra HubSpot, HubSpot conserva a la persona hasta que en
+  el Hub se asigne otra (el envío de contactos la manda). Ningún sync manda los «anterior».
+  La auditoría cuenta «owner vacío + anterior = el de HubSpot» como alineado.
+- **Nadie se inscribe en workflows** (pedido de la owner): escribe directo (columna/`props`) +
+  evento `hubspot_backfill`, sin `update_*` (no dispara «cambia una propiedad» ni prop_sync), y en
+  la MISMA transacción marca «ya cumplía» (`prospect_wf_match`) a los tocados y sus vecinos
+  (contactos de la empresa/negocio) en todo workflow por condiciones. Primero calcula todo, después
+  escribe+blinda y commitea una vez: el cron nunca ve el dato sin la marca. No rellena los campos
+  de Prospecting de empresas (status, owner, start date, semana, Not ICP: los maneja el Hub).
+- Pain Point y Outsourced before de negocios son casillas múltiples en HubSpot y desplegable de una
+  opción en el Hub: los ~73 con varias opciones no se copian (decisión pendiente: pasarlos a multi).

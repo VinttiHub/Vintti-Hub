@@ -97,7 +97,7 @@ CLAY_FIELDS = (
 
 # Lo que se puede editar desde la página. Lista (no tupla): properties.refresh() le suma en el
 # lugar las propiedades nuevas de empresa que se crean desde la página.
-EDITABLE_FIELDS = list(BDR_FIELDS + ("lead_source",))
+EDITABLE_FIELDS = list(BDR_FIELDS + ("lead_source", "prospecting_owner_anterior"))
 
 # Crean, editan, ocultan y borran propiedades de empresas / contactos / negocios desde
 # Configuración → Propiedades (prospecting/properties.py). Pedido de la owner, 2026-11-25:
@@ -139,6 +139,11 @@ FIELDS = [
     # Un solo owner (2026-10-28): "Prospecting Owner Apollo" venía de HubSpot y se
     # sacó. La columna sigue en la tabla, sin uso.
     {"key": "prospecting_owner_email", "label": "Prospecting Owner", "type": "owner"},
+    # 2026-12-01 (pedido de la owner): el Prospecting Owner de HubSpot que ya no es BDR activo
+    # (gente que se fue). Se guarda acá para no perderlo; el Prospecting Owner se reasigna.
+    # Vive en `props` (no es columna). Lo llena scripts/backfill_empty_from_hubspot.py.
+    {"key": "prospecting_owner_anterior", "label": "Prospecting Owner anterior (HubSpot)", "type": "text",
+     "storage": "props"},
     {"key": "prospecting_start_date", "label": "Prospecting Start Date", "type": "date"},
     {"key": "not_icp_reason", "label": "Not ICP Reason", "type": "enum", "options": NOT_ICP_REASONS},
     {"key": "week_label", "label": "Semana", "type": "text"},

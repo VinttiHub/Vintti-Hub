@@ -9,6 +9,8 @@ HubSpot.
 """
 from __future__ import annotations
 
+import re
+
 import json
 import time as _time
 from collections import Counter
@@ -161,6 +163,16 @@ def size_of(v) -> str | None:
         return None
     if s in SIZES:
         return s
+    # Rango de HubSpot («2-10», 2026-12-01: 2.280 empresas quedaban sin Size): entra si cae
+    # ENTERO dentro de un rango del Hub.
+    m = re.fullmatch(r"(\d+)\s*-\s*(\d+)", s.replace(",", ""))
+    if m:
+        lo, hi = int(m.group(1)), int(m.group(2))
+        for opt in SIZES:
+            b = re.fullmatch(r"(\d+)(?:-(\d+)|(\+))", opt)
+            if b and int(b.group(1)) <= lo and (b.group(3) or hi <= int(b.group(2))):
+                return opt
+        return None
     n = store._to_int(s)
     if n is None:
         return None
