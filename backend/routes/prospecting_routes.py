@@ -1825,6 +1825,41 @@ def _deal_out(cur, deal_id: int, hub: dict | None = None) -> dict:
     return out
 
 
+def _tick_deal_records(cur, deal_id: int, ticked: set) -> None:
+    """Workflows al instante para la empresa y los contactos del negocio, SIEMPRE: lo que
+    `prop_sync` les copia (SQL Date, Lead Life…) no emite evento ni corre el tick, y antes
+    sólo corrían si `fill_related` rellenaba algún vacío (2026-12-02: Accountants Group pasó
+    a SQL sin empresa asociada y sin vacíos en el contacto → ni el wf de SQL ni su Slack).
+    `ticked` = lo que ya corrió vía `fill_related` (("company", id) / ("contact", id))."""
+    cur.execute(
+        """
+        SELECT d.company_id AS deal_company, c.id AS contact_id, c.company_id
+          FROM prospect_deals d
+          LEFT JOIN prospect_deal_contacts dc ON dc.deal_id = d.id
+          LEFT JOIN prospect_contacts c ON c.id = dc.contact_id
+         WHERE d.id = %s
+        """,
+        (deal_id,),
+    )
+    companies: set = set()
+    orphans: set = set()
+    for r in cur.fetchall():
+        if r["deal_company"] is not None:
+            companies.add(r["deal_company"])
+        if r["contact_id"] is None:
+            continue
+        if r["company_id"] is not None:
+            companies.add(r["company_id"])
+        else:
+            orphans.add(r["contact_id"])
+    companies -= {cid for kind, cid in ticked if kind == "company"}
+    orphans -= {rid for kind, rid in ticked if kind == "contact"}
+    if not companies and not orphans:
+        return  # nunca un tick con todo en None: sería la corrida global
+    engine.tick(cur, engine.utcnow(), automatic=True, company_id=sorted(companies) or None,
+                actor=_current_email(), contact_ids=sorted(orphans) or None)
+
+
 def _deal_write(fn):
     """Corre `fn(cur)` -> (deal_id, status) y después el puente con el hub; el Slack de
     Sourcing sale después del commit. Errores de validación -> 400 / 409."""
@@ -1843,9 +1878,12 @@ def _deal_write(fn):
                 return jsonify({"error": "not_found"}), 404
             # Lo cargado en el popup rellena los vacíos de la empresa / contacto (y eso son
             # cambios de verdad: disparan sus workflows como cualquier edición).
+            ticked: set = set()
             if fill:
                 for obj, rid, cid, changes in deals_store.fill_related(cur, deal_id, fill, _current_email()):
                     _run_instant(cur, cid, "updated", changes, _current_email(), obj=obj, record_id=rid)
+                    ticked.add(("company", cid) if cid is not None else ("contact", rid))
+            _tick_deal_records(cur, deal_id, ticked)
             cur.execute("SAVEPOINT deal_hub")
             try:
                 hub = deal_to_hub.run(cur, deal_id, _current_email())

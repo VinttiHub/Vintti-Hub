@@ -263,7 +263,7 @@ Código en `backend/prospecting/` (`constants.py`, `store.py`, `workflows.py`) +
   obligatorio) por etapa, en el orden de HubSpot; el popup muestra todos (`GET
   /deals/<id>/stage-form`, `POST /deals/stage-form` para uno nuevo), **prellenados** de la empresa /
   contacto (`PREFILL`), y lo cargado **rellena los vacíos** de la empresa y el contacto
-  (`deals.fill_related`, con historial y workflows). Sólo los obligatorios frenan (409
+  (`deals.fill_related`, con historial y workflows). **Toda escritura de negocio (`_deal_write`: crear, editar, mover de etapa, asociar empresa/contactos) corre además el tick al instante de su empresa y sus contactos** (`_tick_deal_records`, 2026-12-02): lo que copia `prop_sync` (SQL Date…) no dispara nada por sí solo, y antes sólo corría si `fill_related` rellenaba un vacío (Accountants Group pasó a SQL sin empresa en el negocio y sin vacíos en el contacto → ni el wf 14 ni el 5, y el cron no pasó por horas). Sólo los obligatorios frenan (409
   `needs_fields`). SQL y NDA Sent salieron de las capturas de la owner (2026-11-04); NDA Signed y Closed
   Lost, de lo que el sync de oportunidades ya sabía que HubSpot exige. **Candidate Signed, Closed
   Won y Closed Lost de un negocio CON oportunidad se mueven sólo desde Opportunities**
