@@ -747,6 +747,7 @@ del de contactos), **prendido el 2026-12-02**. Doble llave:
 - No viajan negocios con algún contacto @vintti.com (p. ej. 536 «vintti», de prueba).
 - Primer chequeo en seco (2026-12-02): 593 negocios; 264 sin cambios, 310 a actualizar, 11 a crear,
   4 duplicados del Hub (JetVoy 597, ApparelWorks 620, Lai and associates 622, Avanti 623).
+  2026-12-02: 597 → 600 y 622 → 613 fusionados con `deal_merge.merge()`; 620 y 623 los define la owner con Mariano.
 - Prueba real (2026-12-02): LawBOX (628) → deal 69000809219, con contacto y empresa Primary. Un
   **workflow de HubSpot** (AUTOMATION_PLATFORM, enrollmentId 3023778467250) se inscribió al crearse y
   vació Website URL (Deal) a los 4 s: los workflows de negocios SÍ se disparan con lo que crea el Hub.
