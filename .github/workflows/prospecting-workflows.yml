@@ -3,63 +3,28 @@ name: Prospecting workflows
 # Motor de workflows del CRM de prospección (backend/prospecting/engine.py):
 # inscribe por condición y por horario, cierra por meta / desinscripción y
 # despierta las esperas vencidas ("esperar 3 días"). Lo que pasa al editar una
-# empresa o al llegar de Clay ya corre al instante; esto cubre lo que depende
-# del paso del tiempo.
+# empresa, un negocio o al llegar de Clay ya corre al instante; esto cubre lo que
+# depende del paso del tiempo.
 #
 # Prendido el 2026-11-03 junto con AUTOMATION_REAL_DATA = True en
 # backend/prospecting/constants.py (fin de la fase de prueba, pedido de la owner).
 #
-# CADENA QUE SE RELANZA SOLA (2026-12-02): el `schedule` de GitHub no cumple la hora
-# (el "cada hora" corría cada 8-20 h; la última del 2026-12-02 fue a las 16:07 UTC y
-# Accountants Group se quedó sin su workflow de SQL). Ahora cada corrida hace
-# TICKS ticks separados por una hora (~5 h, debajo del tope de 6 h de un job) y al
-# final se dispara a sí misma por workflow_dispatch. El repo es público: los minutos
-# de Actions no se cobran.
-# - El `schedule` queda sólo como respaldo: si la cadena se corta (cancelada, caída de
-#   GitHub), la próxima corrida programada que GitHub sí largue la vuelve a arrancar.
-# - `concurrency` sin cancelar: nunca hay dos cadenas a la vez. Lo que llega mientras
-#   una corre queda en espera (sólo una; una más nueva reemplaza a la pendiente).
-# - Un tick que falla avisa y sigue: no corta la cadena.
+# SIN `schedule` desde 2026-12-02: el tick de cada hora lo corre la cadena
+# `hub-cron-chain.yml` (el cron de GitHub se salteaba horas: la última corrida del
+# 2026-12-02 fue a las 16:07 UTC y Accountants Group se quedó sin su workflow de SQL).
+# Este archivo queda para correr un tick a mano (Run workflow).
 on:
-  schedule:
-    - cron: "15 * * * *"
   workflow_dispatch:
-
-concurrency:
-  group: prospecting-workflows
-  cancel-in-progress: false
-
-permissions:
-  actions: write   # para relanzarse con `gh workflow run`
-  contents: read
 
 jobs:
   tick:
     runs-on: ubuntu-latest
-    timeout-minutes: 340
-    env:
-      TICKS: "6"          # ticks por corrida: en t = 0, 1 h, … 5 h
-      INTERVAL: "3600"    # segundos entre ticks
     steps:
-      - name: Procesar workflows cada hora
-        env:
-          AUDIT_TOKEN: ${{ secrets.DASHBOARD_AUDIT_TOKEN }}
+      - name: Procesar workflows
         run: |
-          for i in $(seq 1 "$TICKS"); do
-            echo "Tick $i/$TICKS — $(date -u +%FT%TZ)"
-            curl -sS -X POST \
-              --fail-with-body --retry 3 --retry-delay 15 --max-time 600 \
-              -H "Content-Type: application/json" \
-              -H "X-Audit-Token: $AUDIT_TOKEN" \
-              -d "{}" \
-              "https://7m6mw95m8y.us-east-2.awsapprunner.com/prospecting/workflows/tick" \
-              || echo "::warning::Tick $i falló; sigue la cadena"
-            echo
-            if [ "$i" -lt "$TICKS" ]; then sleep "$INTERVAL"; fi
-          done
-
-      - name: Relanzar la cadena
-        if: success() || failure()
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh workflow run prospecting-workflows.yml --repo "${{ github.repository }}" --ref "${{ github.ref_name }}"
+          curl -sS -X POST \
+            --fail-with-body --retry 3 --retry-delay 15 \
+            -H "Content-Type: application/json" \
+            -H "X-Audit-Token: ${{ secrets.DASHBOARD_AUDIT_TOKEN }}" \
+            -d "{}" \
+            "https://7m6mw95m8y.us-east-2.awsapprunner.com/prospecting/workflows/tick"

@@ -1,0 +1,203 @@
+name: Hub cron chain
+
+# TODOS los crons de menos de un día del Hub, en UNA cadena que se relanza sola (2026-12-02).
+#
+# Por qué: el `schedule` de GitHub no cumple. Los crons de "cada hora" / "cada 30 min"
+# corrían cada 8-20 h (prospecting-workflows: última corrida del 2026-12-02 a las 16:07 UTC,
+# Accountants Group se quedó sin su workflow de SQL; prospecting-hubspot-sync, "*/30",
+# corrió 5 veces en 3 días).
+#
+# Cómo: un job de ~5 h 20 min que da una vuelta cada 15 min y en cada vuelta corre lo que
+# le toca según su frecuencia; al terminar se dispara a sí mismo (workflow_dispatch).
+# UNA sola cadena (no una por archivo) para no ocupar 11 de los 20 jobs simultáneos
+# del plan gratuito. El repo es público: los minutos de Actions no se cobran.
+#
+#   cada 15 min  sheet-applicants-import      POST /sheets/candidates/import
+#   cada 30 min  prospecting-hubspot-sync     empresas → contactos → negocios (HubSpot → Hub)
+#                hubspot-opportunity-sync     POST /hubspot/sync/opportunities
+#                hubspot-*-push               empresas → contactos → negocios (Hub → HubSpot);
+#                                             en ese orden: un negocio espera a sus contactos
+#   cada hora    prospecting-workflows        POST /prospecting/workflows/tick (va al final:
+#                                             ve lo que acaban de traer los syncs)
+#                stale-opps-slack, second-interview-references, profile-completion-reminder
+#                weekly-sales-scores-slack    sólo lunes a miércoles (UTC), como su cron viejo
+#
+# Los endpoints deciden solos si les toca mandar (una vez por día / semana, fin de
+# semana AR, last_sent_at, advisory locks), igual que con los crons de antes.
+#
+# - Cada archivo viejo quedó sólo con workflow_dispatch: sirve para correrlo a mano o en
+#   seco (dry). Para apagar UNA tarea de urgencia: comentar su línea en el loop de abajo
+#   (o sacar la env de App Runner en los push, que sin ella corren en seco).
+# - El `schedule` de acá es sólo respaldo: si la cadena se corta (cancelada, caída de
+#   GitHub), la próxima corrida que GitHub sí largue la vuelve a arrancar.
+# - `concurrency` sin cancelar: nunca dos cadenas a la vez.
+# - Un error en una tarea NO corta la vuelta ni la cadena: se anota, la cadena se
+#   relanza y recién después el job se marca en rojo para que se vea en Actions.
+on:
+  schedule:
+    - cron: "7 * * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: hub-cron-chain
+  cancel-in-progress: false
+
+permissions:
+  actions: write   # para relanzarse con `gh workflow run`
+  contents: read
+
+jobs:
+  chain:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    env:
+      API: https://7m6mw95m8y.us-east-2.awsapprunner.com
+      AUDIT_TOKEN: ${{ secrets.DASHBOARD_AUDIT_TOKEN }}
+      HUBSPOT_SYNC_SECRET: ${{ secrets.HUBSPOT_SYNC_SECRET }}
+      LOOP_MINUTES: "320"   # después de esto no arranca otra vuelta (tope del job: 6 h)
+      ROUND: "900"          # segundos entre vueltas
+    steps:
+      - name: Correr las tareas
+        id: loop
+        run: |
+          set -uo pipefail
+          ERR=0
+
+          # due <clave> <segundos>: 0 (y marca LAST_<clave>) si ya pasó el intervalo (90 s de margen)
+          due() {
+            local now var="LAST_$1"; now=$(date +%s)
+            if [ $(( now - ${!var:-0} )) -ge $(( $2 - 90 )) ]; then printf -v "$var" '%s' "$now"; return 0; fi
+            return 1
+          }
+          err()  { echo "::error::$*"; ERR=$((ERR + 1)); }
+          # post <nombre> <archivo> <curl args…> → CODE
+          post() {
+            local name=$1 out=$2; shift 2
+            CODE=$(curl -sS -o "$out" -w "%{http_code}" -X POST --retry 2 --retry-delay 15 "$@") || true
+            [ -n "$CODE" ] || CODE=000
+            echo "── $name · HTTP $CODE · $(date -u +%H:%M:%SZ)"
+            [ -f "$out" ] && head -c 3000 "$out"; echo
+          }
+          auth=(-H "X-Audit-Token: $AUDIT_TOKEN")
+          json=(-H "Content-Type: application/json" -d "{}")
+
+          t_sheet() {
+            post "Sheet applicants import" sheet.json --max-time 280 \
+              -H "Content-Type: application/json" -d '{"dry_run": false}' "$API/sheets/candidates/import"
+            [ "$CODE" = "200" ] || err "Sheet applicants import: HTTP $CODE"
+          }
+
+          t_hs_sync() {  # HubSpot → Hub: empresas, contactos, negocios (409 = otra corrida en curso)
+            local step
+            for step in sync sync-contacts sync-deals; do
+              post "Prospecting HubSpot $step" "$step.json" --max-time 330 "${auth[@]}" "${json[@]}" \
+                "$API/prospecting/hubspot/$step"
+              if [ "$CODE" = "409" ]; then echo "::notice::$step: otra corrida en curso; la próxima sigue."
+              elif [ "$CODE" != "200" ]; then err "Prospecting HubSpot $step: HTTP $CODE"
+              elif grep -q '"errores"' "$step.json"; then echo "::warning::$step: algunos registros no se pudieron sincronizar."
+              fi
+            done
+          }
+
+          t_opp_sync() {
+            post "HubSpot opportunity sync" opp.json --max-time 330 \
+              -H "Content-Type: application/json" -H "X-HubSpot-Sync-Secret: $HUBSPOT_SYNC_SECRET" -d '{}' \
+              "$API/hubspot/sync/opportunities"
+            if [ "$CODE" != "200" ] && [ "$CODE" != "409" ]; then err "HubSpot opportunity sync: HTTP $CODE"; return; fi
+            # Mismos avisos que tenía hubspot-opportunity-sync.yml: el endpoint devuelve 200
+            # aunque un deal falle, sin esto el fallo sería silencioso.
+            python3 - opp.json <<'PY' || err "HubSpot opportunity sync: hubo deals con error"
+          import json, sys
+          try:
+              d = json.load(open(sys.argv[1]))
+          except Exception as exc:
+              print(f"::warning::respuesta no es JSON: {exc}")
+              sys.exit(0)
+          if d.get("error") == "sync_already_running":
+              print("::notice::otra corrida en curso, se salteo")
+              sys.exit(0)
+          print(" ".join(f"{k}={d.get(k, 0)}" for k in ("deals_found", "created", "adopted", "updated", "skipped")))
+          unresolved = [f"{p.get('key')}:{s}" for p in d.get("pipelines", []) for s in (p.get("unresolved") or [])]
+          if unresolved:
+              print(f"::warning::stages sin resolver en HubSpot: {', '.join(unresolved)}")
+          for w in d.get("warnings") or []:
+              print(f"::warning::{w}")
+          for r in d.get("retrocesos") or []:
+              hs = r.get("hubspot_retrocedio") or {}
+              print(f"::warning::{r.get('dealname')} retrocedio en HubSpot: habia llegado a "
+                    f"{hs.get('habia_llegado_a')} y ahora esta en {hs.get('ahora_en')}; el hub quedo como estaba")
+          frenados = [i for i in d.get("items", []) if i.get("reason") == "waiting_for_decision"]
+          if frenados:
+              print(f"::warning::{len(frenados)} deal(s) frenados esperando decision: "
+                    + ", ".join(str(i.get("dealname")) for i in frenados[:10]))
+          for i in d.get("items", []):
+              for key in ("modelo_distinto", "modelo_distinto_manual", "modelo_distinto_cerrada"):
+                  m = i.get(key)
+                  if m:
+                      print(f"::warning::{i.get('dealname')} (opp #{i.get('opportunity_id')}): Model hub={m.get('hub')} / "
+                            f"HubSpot={m.get('hubspot')}; quedo el del hub, corregir HubSpot si corresponde")
+          errs = d.get("errors") or []
+          for e in errs[:10]:
+              print(f"::error::deal {e.get('deal_id')}: {e.get('error')}")
+          sys.exit(1 if errs else 0)
+          PY
+          }
+
+          t_push() {  # Hub → HubSpot: empresas, contactos, negocios (en ese orden)
+            local obj q
+            for obj in companies contacts deals; do
+              q="dry=0"; [ "$obj" = "companies" ] && q="dry=0&limit=1000"
+              post "HubSpot $obj push" "push-$obj.json" --max-time 330 "${auth[@]}" "${json[@]}" \
+                "$API/prospecting/hubspot/$obj/push?$q"
+              if [ "$CODE" != "200" ]; then err "HubSpot $obj push: HTTP $CODE"
+              elif grep -q '"sin_scope"' "push-$obj.json"; then err "HubSpot $obj push: falta el scope crm.objects.$obj.write"
+              fi
+            done
+          }
+
+          t_tick() {
+            post "Prospecting workflows tick" tick.json --max-time 600 "${auth[@]}" "${json[@]}" \
+              "$API/prospecting/workflows/tick"
+            [ "$CODE" = "200" ] || err "Prospecting workflows tick: HTTP $CODE"
+          }
+
+          t_reminder() {  # <nombre> <ruta con query>
+            post "$1" "rem.json" --max-time 280 "${auth[@]}" "$API$2"
+            [ "$CODE" = "200" ] || err "$1: HTTP $CODE"
+          }
+
+          START=$(date +%s)
+          while :; do
+            ROUND_AT=$(date +%s)
+            echo "::group::Vuelta $(date -u +%FT%H:%MZ)"
+            due sheet     900  && t_sheet
+            due hs_sync   1800 && t_hs_sync
+            due opp_sync  1800 && t_opp_sync
+            due push      1800 && t_push
+            due tick      3600 && t_tick
+            due stale     3600 && t_reminder "Stale opps Slack"          "/reminders/stale_opps_slack/due?dry="
+            due refs      3600 && t_reminder "Second Interview references" "/reminders/second_interview_refs/due?dry="
+            due profile   3600 && t_reminder "Profile completion"        "/reminders/profile_completion/due?dry="
+            if [ "$(date -u +%u)" -le 3 ]; then
+              due scores  3600 && t_reminder "Weekly Sales Scores"       "/reminders/weekly_sales_scores/due?dry=&force="
+            fi
+            echo "::endgroup::"
+            [ $(( $(date +%s) - START )) -ge $(( LOOP_MINUTES * 60 )) ] && break
+            wait_s=$(( ROUND_AT + ROUND - $(date +%s) ))
+            [ "$wait_s" -lt 30 ] && wait_s=30
+            sleep "$wait_s"
+          done
+          echo "errors=$ERR" >> "$GITHUB_OUTPUT"
+          echo "Fin de la cadena: $ERR error(es)."
+
+      - name: Relanzar la cadena
+        if: success() || failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run hub-cron-chain.yml --repo "${{ github.repository }}" --ref "${{ github.ref_name }}"
+
+      - name: Marcar en rojo si hubo errores
+        if: steps.loop.outputs.errors != '0'
+        run: |
+          echo "::error::Hubo ${{ steps.loop.outputs.errors }} error(es) en esta corrida (ver los ::error:: del paso «Correr las tareas»)."
+          exit 1

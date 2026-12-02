@@ -6,10 +6,10 @@ name: HubSpot contacts push (Hub -> HubSpot)
 #
 # Prendido el 2026-12-02 (scope + HUBSPOT_CONTACT_PUSH_ENABLED=true en App Runner).
 # Sin la env el endpoint corre en seco (forzado_en_seco) aunque se lo llame:
-# para apagarlo de urgencia, sacar la env o comentar el schedule.
+# para apagarlo de urgencia, sacar la env o comentar su línea en el loop de hub-cron-chain.yml.
+# SIN `schedule` desde 2026-12-02: lo corre la cadena `hub-cron-chain.yml` (el cron de GitHub
+# se salteaba horas). Este archivo queda para correrlo a mano (Run workflow), también en seco.
 on:
-  schedule:
-    - cron: "15,45 * * * *"
   workflow_dispatch:
     inputs:
       dry:

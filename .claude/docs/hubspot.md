@@ -4,7 +4,7 @@
 
 `POST /hubspot/sync/opportunities` (en `backend/routes/hubspot_routes.py`) refleja en el hub
 el movimiento de los deals de los dos pipelines de HubSpot. Lo dispara
-`.github/workflows/hubspot-opportunity-sync.yml` cada 30 min y el botón **Sync HubSpot**
+`.github/workflows/hub-cron-chain.yml` cada 30 min (desde 2026-12-02; `hubspot-opportunity-sync.yml` quedó sólo para correrlo a mano) y el botón **Sync HubSpot**
 de `docs/opportunities.html`.
 
 | HubSpot | Hub |
@@ -600,10 +600,11 @@ Mientras se use HubSpot, conviven dos caminos y cada negocio va por uno solo:
 Cuando la owner diga **«prendé el interruptor» / «apagamos HubSpot»**, hacer TODO esto junto:
 1. `deal_to_hub.HUB_IS_SOURCE = True` (desde 2026-11-25 ya no frena nada en `applies()`: los
    negocios importados ya crean desde el Hub; queda como marca del corte).
-2. **Apagar los crons de HubSpot**: `prospecting-hubspot-sync.yml` (empresas, contactos,
-   negocios) y `hubspot-opportunity-sync.yml` (deals → opps, y el push del hub). Si queda
+2. **Apagar los crons de HubSpot**: en `hub-cron-chain.yml` (desde 2026-12-02 corren ahí, no con
+   `schedule` propio) comentar las líneas `due hs_sync` (empresas, contactos, negocios) y `due opp_sync`
+   (deals → opps, y el push del hub). Si queda
    prendido el de opps, crea opps duplicadas de deals que ya no se mueven.
-3. **Cron nuevo sin HubSpot** que corra `deals.reflect(cur, values=True)` cada 30 min: hoy esa
+3. **Cron nuevo sin HubSpot** (función + línea `due` en `hub-cron-chain.yml`) que corra `deals.reflect(cur, values=True)` cada 30 min: hoy esa
    copia (etapa + valores de Signed / Close Win / Closed Lost desde la oportunidad) corre DENTRO
    del sync de negocios de HubSpot; sin él sólo se hace al abrir el tablero (etapa) o el negocio
    (valores). Endpoint propio con `X-Audit-Token`, mismo patrón que los demás crons.

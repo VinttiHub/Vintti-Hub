@@ -28,28 +28,23 @@ No test suite is wired up in either frontend or backend.
 - Env vars en `backend/.env` (gitignored) **y** en App Runner. Las específicas de cada módulo
   están en su doc (HubSpot, Apriora, Clay, Zapier, Google OAuth…).
 - Los crons de GitHub Actions llegan con varias horas de atraso: la hora del cron no es la de
-  llegada. Por eso los recordatorios corren cada hora y deciden con su propia tabla.
+  llegada. Por eso los recordatorios corren cada hora y deciden con su propia tabla, y desde 2026-12-02 lo de menos de un día corre en `hub-cron-chain.yml` en vez de con `schedule`.
 
 ## Crons (`.github/workflows/`)
 
 | Workflow | Cuándo (UTC) | Qué hace |
 |---|---|---|
 | `weekly-dashboard-audit.yml` | lunes 11:00 | `POST /dashboards/audit/run` |
-| `hubspot-opportunity-sync.yml` | cada 30 min | `POST /hubspot/sync/opportunities` + push |
-| `prospecting-hubspot-sync.yml` | cada 30 min | sync de empresas, contactos y negocios |
-| `hubspot-contacts-push.yml` | `:15,:45` | `POST /prospecting/hubspot/contacts/push`: contactos Hub → HubSpot para Marketing |
-| `hubspot-deals-push.yml` | `:20,:50` | `POST /prospecting/hubspot/deals/push`: negocios Hub → HubSpot |
-| `hubspot-companies-push.yml` | `:10,:40` | `POST /prospecting/hubspot/companies/push?limit=1000`: empresas Hub → HubSpot |
-| `prospecting-workflows.yml` | cada hora de verdad: cadena que se relanza sola (6 ticks / 1 h en un job de ~5 h + `gh workflow run` al final, desde 2026-12-02); el `schedule` :15 sólo la rearranca si se corta | `tick()` del motor de workflows |
-| `sheet-applicants-import.yml` | cada 15 min | `POST /sheets/candidates/import` |
-| `second-interview-references.yml` | cada hora | `POST /reminders/second_interview_refs/due` |
-| `profile-completion-reminder.yml` | cada hora | `POST /reminders/profile_completion/due` |
-| `stale-opps-slack.yml` | cada hora | `POST /reminders/stale_opps_slack/due` |
-| `weekly-sales-scores-slack.yml` | cada hora los lunes (+ martes 0-2 UTC) | `POST /reminders/weekly_sales_scores/due` |
+| **`hub-cron-chain.yml`** | **todo lo de menos de un día** (desde 2026-12-02): cadena que se relanza sola (job de ~5 h 20 min, una vuelta cada 15 min, `gh workflow run` al final; el `schedule` `:07` sólo la rearranca si se corta). El `schedule` de GitHub se salteaba horas ("cada hora" corría cada 8-20 h) | ver abajo |
+| ↳ cada 15 min | | `POST /sheets/candidates/import` |
+| ↳ cada 30 min | | `POST /prospecting/hubspot/sync` → `sync-contacts` → `sync-deals` (HubSpot → Hub); `POST /hubspot/sync/opportunities`; push Hub → HubSpot `companies?limit=1000` → `contacts` → `deals` |
+| ↳ cada hora | | `POST /prospecting/workflows/tick` (después de los syncs); `/reminders/stale_opps_slack/due`, `/second_interview_refs/due`, `/profile_completion/due`; `/weekly_sales_scores/due` sólo lun-mié UTC |
 | `birthday-weekly-report.yml` | lunes | `POST /reminders/birthdays/weekly` |
 | `daily-reminders.yml` | diario 12:00 | `/reminders/due` |
 | `daily-digest.yml` | lun-vie 08:00 | digest de pendientes a Slack |
 | `daily-turvo-sync.yml` | diario 10:00 | sync de Turvo |
 | `monthly-ae-commissions.yml` | día 1, 11:00 | mail de comisiones AE |
+
+Los 11 archivos que reemplaza la cadena (`hubspot-*-push`, `*-sync`, `prospecting-workflows`, `sheet-applicants-import`, los 4 recordatorios horarios) quedaron **sin `schedule`**, sólo con `workflow_dispatch` para correrlos a mano o en seco. Una tarea nueva de menos de un día va como función + línea `due` en el loop de la cadena, no como `schedule` propio. Apagar una de urgencia: comentar su línea en el loop.
 
 Los crons propios autentican con `X-Audit-Token` (= `DASHBOARD_AUDIT_TOKEN`) y aceptan `?dry=1`.

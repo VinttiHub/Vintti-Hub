@@ -15,9 +15,9 @@ name: Prospecting HubSpot sync
 # los 2 pipelines de Vintti), que encuentra su empresa y sus contactos ya sincronizados y
 # ata cada negocio a la oportunidad del hub que tenga su hubspot_deal_id.
 # Ver backend/prospecting/hubspot_companies.py / hubspot_contacts.py / hubspot_deals.py y CLAUDE.md (Prospecting).
+# SIN `schedule` desde 2026-12-02: lo corre la cadena `hub-cron-chain.yml` (el cron de GitHub
+# se salteaba horas). Este archivo queda para correrlo a mano (Run workflow), también en seco.
 on:
-  schedule:
-    - cron: "*/30 * * * *"
   workflow_dispatch:
 
 concurrency:

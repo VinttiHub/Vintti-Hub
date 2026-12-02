@@ -10,9 +10,9 @@ name: Sheet applicants import
 #
 # Ojo: GitHub atrasa los crons (de minutos a horas en los peores días), así que un
 # postulante puede tardar en aparecer en el Hub.
+# SIN `schedule` desde 2026-12-02: lo corre la cadena `hub-cron-chain.yml` (el cron de GitHub
+# se salteaba horas). Este archivo queda para correrlo a mano (Run workflow), también en seco.
 on:
-  schedule:
-    - cron: "*/15 * * * *"
   workflow_dispatch:
     inputs:
       dry:

@@ -9,9 +9,9 @@ name: Second Interview references reminder
 # diario el atraso de GitHub (2h27 a 9h40 medido, ver daily-digest.yml) hacia
 # que "24 h" se saltee un dia; asi el atraso solo corre el envio unos minutos.
 # Sabado y domingo (hora Argentina) el endpoint no manda: se posterga al lunes.
+# SIN `schedule` desde 2026-12-02: lo corre la cadena `hub-cron-chain.yml` (el cron de GitHub
+# se salteaba horas). Este archivo queda para correrlo a mano (Run workflow), también en seco.
 on:
-  schedule:
-    - cron: "0 * * * *"
   workflow_dispatch:
     inputs:
       dry:

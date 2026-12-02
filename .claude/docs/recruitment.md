@@ -252,8 +252,8 @@ El form de las vacantes de la web (Webflow, página "Jobs Template") escribe cad
 la pestaña **Formularios** del Sheet `1Jn9xDhu08…` (`IMPORT_SPREADSHEET_ID`), y
 `POST /sheets/candidates/import` (`routes/careers_routes.py`) la trae al Hub: busca la vacante por
 `Job ID` (opportunity_id o `career_job_id`), encuentra al candidato por mail / LinkedIn / teléfono
-o lo crea, y lo suma como **Applicant**. Lo dispara `.github/workflows/sheet-applicants-import.yml`
-cada 15 min (desde 2026-11-25, para dejar de gastar créditos de Zapier).
+o lo crea, y lo suma como **Applicant**. Lo dispara `.github/workflows/hub-cron-chain.yml`
+(desde 2026-12-02; `sheet-applicants-import.yml` quedó para correrlo a mano) cada 15 min (desde 2026-11-25, para dejar de gastar créditos de Zapier).
 
 - **Job Submissions es histórica.** Hasta nov-2026 un Zap escribía ahí y llamaba al import por cada
   fila nueva (el endpoint no tiene token por eso). Las dos pestañas tienen las mismas postulaciones

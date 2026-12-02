@@ -25,7 +25,7 @@
   `prospect_wf_step_log` (pestaña Historial). El disparador por condiciones inscribe sólo en la
   **transición no cumple → cumple** (`prospect_wf_match_state`), que es como reinscribe HubSpot.
   `tick()` corre al instante (PATCH de una empresa y webhook de Clay, acotado a esa empresa), en
-  el cron horario `.github/workflows/prospecting-workflows.yml` (**prendido desde el 2026-11-03**; desde 2026-12-02 es una cadena que se relanza sola, porque el `schedule` de GitHub corría cada 8-20 h; ver `deployment.md`) y en
+  el cron horario `.github/workflows/prospecting-workflows.yml` (**prendido desde el 2026-11-03**; desde 2026-12-02 el tick horario lo corre `hub-cron-chain.yml`, porque el `schedule` de GitHub corría cada 8-20 h; ver `deployment.md`) y en
   "Avanzar el reloj" del Test panel (hora simulada, sólo dummies). Tope de 50 pasos por corrida
   contra loops de "ir a". **`tick()` da varias pasadas** (disparadores → acciones, hasta 6 si es
   acotado y 2 en el cron global, corta cuando una pasada no inscribe a nadie): un workflow escribe
