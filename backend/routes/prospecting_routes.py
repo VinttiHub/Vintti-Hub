@@ -1873,38 +1873,11 @@ def _deal_out(cur, deal_id: int, hub: dict | None = None) -> dict:
 
 
 def _tick_deal_records(cur, deal_id: int, ticked: set) -> None:
-    """Workflows al instante para la empresa y los contactos del negocio, SIEMPRE: lo que
-    `prop_sync` les copia (SQL Date, Lead Life…) no emite evento ni corre el tick, y antes
-    sólo corrían si `fill_related` rellenaba algún vacío (2026-12-02: Accountants Group pasó
-    a SQL sin empresa asociada y sin vacíos en el contacto → ni el wf de SQL ni su Slack).
-    `ticked` = lo que ya corrió vía `fill_related` (("company", id) / ("contact", id))."""
-    cur.execute(
-        """
-        SELECT d.company_id AS deal_company, c.id AS contact_id, c.company_id
-          FROM prospect_deals d
-          LEFT JOIN prospect_deal_contacts dc ON dc.deal_id = d.id
-          LEFT JOIN prospect_contacts c ON c.id = dc.contact_id
-         WHERE d.id = %s
-        """,
-        (deal_id,),
-    )
-    companies: set = set()
-    orphans: set = set()
-    for r in cur.fetchall():
-        if r["deal_company"] is not None:
-            companies.add(r["deal_company"])
-        if r["contact_id"] is None:
-            continue
-        if r["company_id"] is not None:
-            companies.add(r["company_id"])
-        else:
-            orphans.add(r["contact_id"])
-    companies -= {cid for kind, cid in ticked if kind == "company"}
-    orphans -= {rid for kind, rid in ticked if kind == "contact"}
-    if not companies and not orphans:
-        return  # nunca un tick con todo en None: sería la corrida global
-    engine.tick(cur, engine.utcnow(), automatic=True, company_id=sorted(companies) or None,
-                actor=_current_email(), contact_ids=sorted(orphans) or None)
+    """Workflows al instante para la empresa y los contactos del negocio, SIEMPRE (ver
+    `deals.tick_deal_records`, que también usa `reflect()` cuando la etapa la mueve la opp)."""
+    from prospecting import deals as deals_store
+
+    deals_store.tick_deal_records(cur, [deal_id], _current_email(), ticked)
 
 
 def _deal_write(fn):

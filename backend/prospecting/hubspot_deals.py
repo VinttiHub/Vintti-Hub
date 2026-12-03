@@ -332,6 +332,8 @@ def import_batch(cur, items: list[dict], apply: bool, stats: Counter, sample: li
     if links:
         execute_values(cur, "INSERT INTO prospect_deal_contacts (deal_id, contact_id) VALUES %s ON CONFLICT DO NOTHING",
                        links, page_size=len(links))
+    # Negocio importado sin empresa: la de sus contactos, si es una sola (D.adopt_contact_company).
+    D.adopt_contact_company(cur, [r["id"] for r in rows.values()])
     D.reflect(cur, [r["id"] for r in rows.values()])
 
 
@@ -563,6 +565,7 @@ def _sync_page(cur, items: list[dict], dry_run: bool, stats: Counter, sample: li
                                        for c in changes][:12]})
     if not dry_run:
         ids = [it["deal_id"] for it in items if it.get("deal_id")]
+        D.adopt_contact_company(cur, ids)  # sin empresa → la de sus contactos, si es una sola
         D.reflect(cur, ids)
 
 

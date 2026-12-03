@@ -682,7 +682,7 @@ PANELS = {
 # Atribución (decisión de la owner): Scheduled By; si falta, el owner del contacto y si no, el
 # Prospecting Owner de la empresa, SÓLO si es BDR. Sin BDR (inbound de MKT) no se avisa nada.
 GAPS_SINCE = date(2026, 1, 1)  # el YTD de los paneles
-GAP_METRICS = {"intro": "Intro call", "sql": "SQL", "lq": "Lead Quality"}
+GAP_METRICS = {"intro": "Intro call", "sql": "SQL", "lq": "Lead Quality", "association": "Empresa del negocio"}
 _CONTACT_GAP_FIELDS = ("scheduled_by", "meeting_datetime", "date_of_meeting_scheduled", "mql_ae_lost_reason")
 
 
@@ -851,6 +851,41 @@ def _deal_gap(r: dict, ranges: dict, positions: dict, bdrs: set[str]) -> dict | 
             "suggestion": {"key": "sql_date", "value": suggestion} if suggestion else None}
 
 
+def _unassociated_deals(cur, deal_id: int | None = None) -> list[dict]:
+    """Negocios SIN empresa cuyos contactos sí tienen (2026-12-03: Arcady Media / Accountants
+    Group). Sin empresa, los workflows y la cuenta del hub no ven al negocio por la empresa.
+    Sugerencia: la empresa del primer contacto (al 2026-12-03 ninguno tenía dos distintas)."""
+    cur.execute(
+        f"""
+        SELECT d.id AS deal_id, d.name, st.label AS stage_label, d.stage_key, d.created_at,
+               co.id AS suggest_company_id, co.name AS suggest_company_name,
+               (SELECT LOWER(NULLIF(ct.props->>'scheduled_by', '')) FROM prospect_deal_contacts dc
+                  JOIN prospect_contacts ct ON ct.id = dc.contact_id
+                 WHERE dc.deal_id = d.id AND NULLIF(ct.props->>'scheduled_by', '') IS NOT NULL
+                 ORDER BY ct.id LIMIT 1) AS scheduled_by
+          FROM prospect_deals d
+          LEFT JOIN prospect_deal_stages st ON st.pipeline_key = d.pipeline_key AND st.stage_key = d.stage_key
+          JOIN LATERAL (
+                SELECT c.id, c.name FROM prospect_deal_contacts dc
+                  JOIN prospect_contacts ct ON ct.id = dc.contact_id
+                  JOIN prospect_companies c ON c.id = ct.company_id
+                 WHERE dc.deal_id = d.id
+                 ORDER BY dc.created_at, ct.id LIMIT 1) co ON TRUE
+         WHERE NOT d.is_dummy AND d.company_id IS NULL
+           {"AND d.id = %s" if deal_id else ""}
+        """,
+        (deal_id,) if deal_id else (),
+    )
+    return [dict(r) for r in cur.fetchall()]
+
+
+def _association_gap(r: dict) -> dict:
+    return {"metric": "association", "metric_label": GAP_METRICS["association"],
+            "missing": [{"key": "company_id", "label": "Empresa asociada"}],
+            "suggestion": {"key": "company_id", "value": r["suggest_company_id"],
+                           "label": r["suggest_company_name"]}}
+
+
 def _stage_positions(cur) -> dict:
     cur.execute("SELECT pipeline_key, stage_key, position FROM prospect_deal_stages")
     return {(r["pipeline_key"], r["stage_key"]): r["position"] for r in cur.fetchall()}
@@ -871,14 +906,13 @@ def contact_gaps(cur, contact_id: int) -> list[dict]:
 
 def deal_gaps(cur, deal_id: int) -> list[dict]:
     """Para la ficha del negocio (staff): SQL Date faltante con su sugerencia."""
+    out = [_association_gap(r) for r in _unassociated_deals(cur, deal_id)]
     rows = _deal_candidates(cur, deal_id)
-    if not rows:
-        return []
-    g = _deal_gap(rows[0], _sql_stage_range(cur), _stage_positions(cur), _bdr_emails(cur))
-    if not g:
-        return []
-    return [{"metric": "sql", "metric_label": GAP_METRICS["sql"], "missing": _missing_out(g["missing"], deal=True),
-             "suggestion": g["suggestion"]}]
+    g = _deal_gap(rows[0], _sql_stage_range(cur), _stage_positions(cur), _bdr_emails(cur)) if rows else None
+    if g:
+        out.append({"metric": "sql", "metric_label": GAP_METRICS["sql"], "missing": _missing_out(g["missing"], deal=True),
+                    "suggestion": g["suggestion"]})
+    return out
 
 
 def metric_gaps(cur, email: str | None = None, with_deals: bool = True) -> dict:
@@ -902,6 +936,16 @@ def metric_gaps(cur, email: str | None = None, with_deals: bool = True) -> dict:
                              "company_id": r["company_id"], "company_name": r["company_name"], "date": g["date"],
                              "attributed_to": g["attributed_to"], "missing": _missing_out(g["missing"], deal=True),
                              "suggestion": g["suggestion"]})
+        # Negocios sin empresa: en la bandeja sin los Closed Lost (129 al 2026-12-03, ruido);
+        # en la ficha del negocio el aviso sale siempre (deal_gaps).
+        for r in _unassociated_deals(cur):
+            if r["stage_key"] == "closed_lost" or _day(r["created_at"]) < GAPS_SINCE.isoformat():
+                continue
+            g = _association_gap(r)
+            rows.append({"kind": "deal", "metric": "association", "metric_label": g["metric_label"],
+                         "deal_id": r["deal_id"], "name": r["name"], "stage_label": r["stage_label"],
+                         "company_id": None, "company_name": None, "date": _day(r["created_at"]),
+                         "attributed_to": r["scheduled_by"], "missing": g["missing"], "suggestion": g["suggestion"]})
     if email:
         e = email.strip().lower()
         rows = [x for x in rows if x["attributed_to"] == e]

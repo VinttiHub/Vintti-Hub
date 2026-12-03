@@ -543,7 +543,8 @@
             "<td>" + esc(x.date ? P().fmtDate(x.date) : "—") + "</td>" +
             (r.staff ? "<td>" + (x.attributed_to ? dot(x.attributed_to) + esc(x.attributed_name || x.attributed_to) : '<span class="pr-note">Sin BDR</span>') + "</td>" : "") +
             '<td><span class="pp-gaps__miss">' + x.missing.map(function (m) { return esc(m.label); }).join(", ") + "</span>" +
-              (x.suggestion && x.suggestion.value ? '<div class="pr-note">Sugerida: ' + esc(P().fmtDate(x.suggestion.value)) + "</div>" : "") + "</td></tr>";
+              (x.suggestion && x.suggestion.value ? '<div class="pr-note">Sugerida: ' + esc(x.metric === "association"
+                ? (x.suggestion.label || "#" + x.suggestion.value) : P().fmtDate(x.suggestion.value)) + "</div>" : "") + "</td></tr>";
         }).join("") + "</tbody></table></div>"
         : '<p class="pr-note">' + (all.length ? "Nada con estos filtros." : "No falta nada: todo lo que se cargó cuenta en los paneles.") + "</p>");
     body.onclick = null;

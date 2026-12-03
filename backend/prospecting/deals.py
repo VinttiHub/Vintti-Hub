@@ -20,6 +20,7 @@ El puente a la cuenta / oportunidad del hub vive en `deal_to_hub.py`; acá sólo
 """
 from __future__ import annotations
 
+import logging
 from datetime import datetime, timezone
 
 from psycopg2.extras import Json
@@ -885,6 +886,65 @@ def set_company(cur, deal_id: int, company_id: int | None, actor: str | None, so
     return True
 
 
+# Negocio sin empresa → la de sus contactos (decisión de la owner, 2026-12-03: Arcady Media y
+# Accountants Group no dispararon sus workflows por eso). Sólo si TODOS sus contactos con empresa
+# son de la MISMA (y de prueba con prueba) y esa empresa se parece al negocio (`company_fits`):
+# si no, no se elige y queda el aviso de la ficha. Corre cuando cambian los contactos (set_contacts, también al crear), al importar de
+# HubSpot y cuando a un contacto le ponen empresa (store.set_contact_company): NO en cada
+# guardado, así un «Quitar» hecho a mano no se deshace solo.
+ADOPT_SOURCE = "auto:empresa_del_contacto"
+
+
+_NAME_STOP = {"inc", "llc", "the", "group", "co", "corp", "ltd", "company", "and", "de", "la", "pllc",
+              "cpa", "cpas", "llp", "pc", "pvt"}
+
+
+def _name_tokens(s) -> set:
+    import re
+    return {t for t in re.findall(r"[a-z0-9]+", (s or "").lower()) if t not in _NAME_STOP and len(t) > 1}
+
+
+def company_fits(deal_name, company_name, company_domain, contact_emails) -> bool:
+    """¿La empresa del contacto es la del negocio? Al 2026-12-03, 15 de 199 no: contactos
+    asociados a otra empresa (Swordpoint → WinGen con mail @swordpoint.ai). Entra si el nombre
+    se parece (una palabra en común o una contiene a la otra) o si el mail de un contacto es del
+    dominio de la empresa. Si no, se deja para una persona (aviso de la ficha)."""
+    a, b = _name_tokens(deal_name), _name_tokens(company_name)
+    if a & b or any(x in y or y in x for x in a for y in b if len(x) > 3 and len(y) > 3):
+        return True
+    dom = (company_domain or "").strip().lower()
+    return bool(dom) and any((store.email_domain(e) or "") == dom for e in (contact_emails or []))
+
+
+def adopt_contact_company(cur, deal_ids: list[int], actor: str | None = None) -> list[int]:
+    """Asocia a cada negocio sin empresa la única empresa de sus contactos, si `company_fits`.
+    Devuelve los ids de los negocios que asoció."""
+    ids = [int(x) for x in (deal_ids or []) if x]
+    if not ids:
+        return []
+    cur.execute(
+        """
+        SELECT d.id, d.name, MIN(ct.company_id) AS company_id, MIN(co.name) AS company_name,
+               MIN(co.domain) AS company_domain, ARRAY_AGG(ct.email) AS emails
+          FROM prospect_deals d
+          JOIN prospect_deal_contacts dc ON dc.deal_id = d.id
+          JOIN prospect_contacts ct ON ct.id = dc.contact_id
+          JOIN prospect_companies co ON co.id = ct.company_id
+         WHERE d.id = ANY(%s) AND d.company_id IS NULL AND co.is_dummy = d.is_dummy
+         GROUP BY d.id, d.name
+        HAVING COUNT(DISTINCT ct.company_id) = 1
+        """,
+        (ids,),
+    )
+    done = []
+    for r in cur.fetchall():
+        if not company_fits(r["name"], r["company_name"], r["company_domain"], r["emails"]):
+            continue
+        if set_company(cur, r["id"], r["company_id"], actor, source=ADOPT_SOURCE):
+            done.append(r["id"])
+    return done
+
+
 def set_contacts(cur, deal_id: int, contact_ids: list[int], actor: str | None, source: str = "user",
                  log: bool = True) -> dict:
     cur.execute("SELECT id, company_id FROM prospect_deals WHERE id = %s", (deal_id,))
@@ -907,6 +967,7 @@ def set_contacts(cur, deal_id: int, contact_ids: list[int], actor: str | None, s
         from prospecting import prop_sync
         prop_sync.pull_into_deal(cur, deal_id, actor)
         prop_sync.summary_for_contacts(cur, deal_id, actor)
+        adopt_contact_company(cur, [deal_id], actor)
     if log and (add or drop):
         names = _contact_names(cur, add + drop)
         if add:
@@ -1101,6 +1162,7 @@ def reflect(cur, deal_ids: list[int] | None = None, pipeline: str | None = None,
         params,
     )
     moved = 0
+    moved_ids: list[int] = []
     for r in cur.fetchall():
         target = HUB_TO_DEAL_STAGE.get(r["opp_stage"] or "")
         if not target or target == r["stage_key"]:
@@ -1125,6 +1187,7 @@ def reflect(cur, deal_ids: list[int] | None = None, pipeline: str | None = None,
         store.log_event(cur, r["company_id"], "opportunity", None, "stage", r["stage_key"], target, deal_id=r["id"])
         after_stage(cur, r["id"], r["pipeline_key"], target, None)
         moved += 1
+        moved_ids.append(r["id"])
     # Los valores de Signed / Close Win / Closed Lost: en el cron, al abrir un negocio y cuando la
     # etapa recién se movió (no en cada carga del tablero: es una consulta por oportunidad).
     copied = 0
@@ -1143,7 +1206,59 @@ def reflect(cur, deal_ids: list[int] | None = None, pipeline: str | None = None,
                 cur.execute("RELEASE SAVEPOINT deal_copy")
             except Exception:  # noqa: BLE001 — un hire raro no frena al resto
                 cur.execute("ROLLBACK TO SAVEPOINT deal_copy")
+    # Workflows de lo que se movió (2026-12-03, Arcady Media): la etapa la cambió la oportunidad
+    # (la recruiter en Opportunities) y antes nadie corría el tick, así que «Closed Win → ACTIVE
+    # CLIENT» esperaba al cron horario. Va después de copiar los valores (el workflow los lee) y
+    # con SAVEPOINT: un workflow que falla no deshace la etapa ni lo copiado.
+    if moved_ids:
+        cur.execute("SAVEPOINT deal_reflect_tick")
+        try:
+            tick_deal_records(cur, moved_ids, None)
+            cur.execute("RELEASE SAVEPOINT deal_reflect_tick")
+        except Exception:  # noqa: BLE001
+            cur.execute("ROLLBACK TO SAVEPOINT deal_reflect_tick")
+            logging.exception("reflect: el tick de los negocios movidos falló (%s)", moved_ids)
     return {"linked": linked, "moved": moved, "copied": copied}
+
+
+def tick_deal_records(cur, deal_ids: list[int], actor: str | None, ticked: set | None = None) -> None:
+    """Workflows al instante para la empresa y los contactos de esos negocios: lo que
+    `prop_sync` les copia (SQL Date, Lead Life…) no emite evento ni corre el tick (2026-12-02:
+    Accountants Group pasó a SQL sin empresa asociada → ni el wf de SQL ni su Slack).
+    `ticked` = lo que ya corrió (("company", id) / ("contact", id)). Nunca un tick con todo en
+    None: sería la corrida global."""
+    from prospecting import engine
+
+    if not deal_ids:
+        return
+    cur.execute(
+        """
+        SELECT d.company_id AS deal_company, c.id AS contact_id, c.company_id
+          FROM prospect_deals d
+          LEFT JOIN prospect_deal_contacts dc ON dc.deal_id = d.id
+          LEFT JOIN prospect_contacts c ON c.id = dc.contact_id
+         WHERE d.id = ANY(%s)
+        """,
+        (list(deal_ids),),
+    )
+    companies: set = set()
+    orphans: set = set()
+    for r in cur.fetchall():
+        if r["deal_company"] is not None:
+            companies.add(r["deal_company"])
+        if r["contact_id"] is None:
+            continue
+        if r["company_id"] is not None:
+            companies.add(r["company_id"])
+        else:
+            orphans.add(r["contact_id"])
+    ticked = ticked or set()
+    companies -= {cid for kind, cid in ticked if kind == "company"}
+    orphans -= {rid for kind, rid in ticked if kind == "contact"}
+    if not companies and not orphans:
+        return
+    engine.tick(cur, engine.utcnow(), automatic=True, company_id=sorted(companies) or None,
+                actor=actor, contact_ids=sorted(orphans) or None)
 
 
 # --------------------------------------------------------------------------- #

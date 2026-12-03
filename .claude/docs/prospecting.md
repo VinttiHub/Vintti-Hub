@@ -287,7 +287,22 @@ Código en `backend/prospecting/` (`constants.py`, `store.py`, `workflows.py`) +
   decisión» y la ficha ofrece **Vincular** / **Es nueva, creala**. Etapas siguientes empujan la opp
   sólo hacia adelante (NDA Sent, NDA Signed → Sourcing); Signed / Close Win / Closed Lost los mueve
   la recruiter en Opportunities y `deals.reflect()` (al abrir el tablero y en el cron) lo trae al
-  negocio, sin retroceder. Las opps que crea nacen con `hubspot_deal_id` NULL: el sync de HubSpot
+  negocio, sin retroceder. **`reflect()` corre los workflows de los negocios que movió (2026-12-03)**
+  con `deals.tick_deal_records()` (empresa del negocio + de sus contactos; contactos sin empresa
+  por `contact_ids`; nunca la global), después de copiar los valores de cierre y con SAVEPOINT.
+  Antes no los corría: Arcady Media pasó a Closed Won desde su opp y «Closed Win → ACTIVE CLIENT»
+  quedó esperando al cron horario. `_deal_write` usa la misma función. **Negocio sin empresa**
+  (y su contacto con empresa): **se asocia solo** (`deals.adopt_contact_company`, decisión de la
+  owner 2026-12-03, source `auto:empresa_del_contacto`) si todos sus contactos son de UNA empresa,
+  de prueba con prueba, y `company_fits()`: el nombre se parece o el mail de un contacto es del
+  dominio de la empresa. Corre en `set_contacts` (también al crear), en `store.set_contact_company`
+  (a un contacto le ponen empresa) y en el sync / importación de HubSpot. **No en cada guardado**:
+  un «Quitar» hecho a mano no se deshace solo. Lo que no pasa el control queda con el aviso de
+  la ficha («Asociar <empresa del contacto>», un click) y en la bandeja «Faltan datos», sin los
+  Closed Lost. Los que ya existían: `scripts/adopt_deal_companies.py` (en seco / `--apply`). Al
+  2026-12-03: 199, de los que 194 se asocian y 5 no pasan el control porque el contacto está en
+  otra empresa (Swordpoint → WinGen con mail @swordpoint.ai).
+  Las opps que crea nacen con `hubspot_deal_id` NULL: el sync de HubSpot
   no las toca. Un negocio dummy no crea nada. **Negocio importado de HubSpot (desde 2026-11-25)**:
   movido por una persona en el Hub, también crea cuenta y opp (Delancy CPA pasó a SQL / Deep Dive en
   el Hub con HubSpot en Intro Call y no se creaba nada). Nacen **con el `hubspot_deal_id`** del

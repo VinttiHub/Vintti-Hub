@@ -2267,6 +2267,11 @@ def set_contact_company(cur, contact_id: int, company_id: int | None, actor: str
         log_event(cur, cid, source, actor, "company", old_name, new_name, contact_id=contact_id)
     recompute_contact_incomplete(cur, old)
     recompute_contact_incomplete(cur, company_id)
+    if company_id is not None:
+        # Sus negocios sin empresa pasan a la suya si es la única (deals.adopt_contact_company).
+        from prospecting import deals as deals_store
+        cur.execute("SELECT deal_id FROM prospect_deal_contacts WHERE contact_id = %s", (contact_id,))
+        deals_store.adopt_contact_company(cur, [r["deal_id"] for r in cur.fetchall()], actor)
     return {"old": old, "new": company_id, "changed": True}
 
 

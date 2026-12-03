@@ -814,6 +814,14 @@
     if (!gaps || !gaps.length) return "";
     return gaps.map(function (g) {
       var sug = g.suggestion && g.suggestion.value;
+      // Negocio sin empresa (2026-12-03): sin ella los workflows y la cuenta del hub no lo ven.
+      if (g.metric === "association") {
+        return '<div class="pc-banner pc-banner--gap"><i class="fa-solid fa-link-slash"></i><div>' +
+          "<strong>Sin empresa asociada.</strong> Los workflows de la empresa no lo ven y la cuenta del hub sale sin ella." +
+          (sug ? '<div class="pd-gap-sug">La de su contacto es <strong>' + esc(g.suggestion.label || "#" + sug) + "</strong>. " +
+            '<button type="button" class="pr-btn pd-mini" data-pd-gap-co="' + esc(sug) + '" data-name="' + esc(g.suggestion.label || "") + '">Asociar</button></div>' : "") +
+          "</div></div>";
+      }
       return '<div class="pc-banner pc-banner--gap"><i class="fa-solid fa-chart-column"></i><div>' +
         "Para que cuente como <strong>" + esc(g.metric_label) + "</strong> en Paneles falta: " +
         g.missing.map(function (m) {
@@ -839,6 +847,15 @@
     };
     body.querySelectorAll("[data-pd-gap]").forEach(function (b) {
       b.onclick = function () { var el = focusField(b.getAttribute("data-pd-gap")); if (el && el.focus) el.focus({ preventScroll: true }); };
+    });
+    body.querySelectorAll("[data-pd-gap-co]").forEach(function (b) {
+      b.onclick = function () {
+        pdCompany = { id: Number(b.getAttribute("data-pd-gap-co")), name: b.getAttribute("data-name") };
+        $("pdCoQ").value = pdCompany.name;
+        $("pdCoClear").hidden = false;
+        $("pdCoQ").scrollIntoView({ block: "center", behavior: "smooth" });
+        $("pdStatus").textContent = "Empresa puesta: falta Guardar.";
+      };
     });
     body.querySelectorAll("[data-pd-gap-use]").forEach(function (b) {
       b.onclick = function () {
