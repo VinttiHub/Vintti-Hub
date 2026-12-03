@@ -198,6 +198,8 @@
                 return p.group === g ? '<option value="' + i + '">' + esc(p.title) + "</option>" : "";
               }).join("") + "</optgroup>";
             }).join("") + "</select></div>" +
+          '<button type="button" class="pr-btn pp-nav__gaps" data-nav-gaps hidden title="Registros que no cuentan en los paneles porque les falta un campo">' +
+            '<i class="fa-solid fa-triangle-exclamation"></i> Faltan datos <span class="pp-gaps__n" data-gaps-n></span></button>' +
           '<button type="button" class="pr-btn pp-nav__export" data-nav-export title="Un CSV con SQLs, Intro calls, Lead Quality y Not ICP, con el Desde/Hasta del panel visible">' +
             '<i class="fa-solid fa-file-csv"></i> Descargar todo</button>' +
           '<span class="pp-nav__count" data-nav-count></span>' +
@@ -209,6 +211,7 @@
         if (b) go(current + Number(b.getAttribute("data-nav")));
         var x = e.target.closest("[data-nav-export]");
         if (x) exportAll(x);
+        if (e.target.closest("[data-nav-gaps]")) openGaps();
       });
       root.querySelector("[data-nav-select]").addEventListener("change", function (e) { go(Number(e.target.value)); });
       document.addEventListener("keydown", function (e) {
@@ -227,11 +230,20 @@
         var head = root.querySelector(".pp-card:not([hidden]) > .pp-card__head");
         if (head) head.classList.toggle("is-stuck", root.scrollTop > 8);
       }, { passive: true });
+      // Al guardar un contacto / negocio (sus fichas disparan el evento): bandeja y panel al día.
+      document.addEventListener("prospecting:gaps-changed", function () {
+        if (!root || root.hidden) return;
+        loadGaps();
+        var cp = PANELS[current];
+        if (cp.inst && cp.inst.reload) cp.inst.reload();
+      });
       bound = true;
       go(current, true);
+      loadGaps();
     } else {
       var p = PANELS[current];
       if (p.inst && p.inst.reload) p.inst.reload();
+      loadGaps();
     }
   }
 
@@ -305,6 +317,7 @@
 
   function openDetail(title, sub, rows, m) {
     ensureDrawer();
+    gapsOpen = false;
     document.getElementById("ppDCsv").hidden = false;
     document.getElementById("ppDBody").onclick = null;
     drawerRows = rows;
@@ -466,11 +479,85 @@
     downloadCsv((drawerTitle || "detalle").replace(/[^\w\- ]+/g, "").trim().replace(/\s+/g, "_") + ".csv", cols, drawerRows);
   }
 
+  /* =================================================================
+     «Faltan datos» (2026-12-03): lo que no cuenta en los paneles por un campo vacío
+     (GET /prospecting/panels/gaps → panels.metric_gaps). Una BDR ve lo suyo; staff, todo,
+     con filtro por BDR y los negocios sin SQL Date. Click → la ficha, que trae el mismo aviso.
+     ================================================================= */
+  var GAPS = null, gapsF = { metric: "", bdr: "" }, gapsOpen = false;
+  function loadGaps() {
+    return P().api("/prospecting/panels/gaps").then(function (r) {
+      GAPS = r;
+      var btn = root && root.querySelector("[data-nav-gaps]");
+      if (btn) {
+        var n = (r.rows || []).length;
+        btn.hidden = !n;
+        btn.querySelector("[data-gaps-n]").textContent = n.toLocaleString();
+      }
+      if (gapsOpen && drawer && drawer.classList.contains("is-open")) renderGaps();
+    }).catch(function () {});
+  }
+  function openGaps() {
+    ensureDrawer();
+    drawerM = null;
+    gapsOpen = true;
+    document.getElementById("ppDTitle").textContent = "Faltan datos para contar en Paneles";
+    document.getElementById("ppDCsv").hidden = true;
+    renderGaps();
+    drawer.classList.add("is-open");
+    drawer.setAttribute("aria-hidden", "false");
+  }
+  function renderGaps() {
+    var r = GAPS || { rows: [], metrics: {} };
+    var all = r.rows || [];
+    var rows = all.filter(function (x) {
+      return (!gapsF.metric || x.metric === gapsF.metric) && (!gapsF.bdr || x.attributed_to === gapsF.bdr);
+    });
+    document.getElementById("ppDSub").textContent = rows.length + " registro" + (rows.length === 1 ? "" : "s") +
+      " desde el " + P().fmtDate(r.since || "2026-01-01") + (r.staff ? "" : ", atribuidos a vos") +
+      ". Completá lo que falta y pasan a contar.";
+    var bdrs = {};
+    all.forEach(function (x) { if (x.attributed_to) bdrs[x.attributed_to] = x.attributed_name || x.attributed_to; });
+    var metricOpts = Object.keys(r.metrics || {}).map(function (k) {
+      return '<option value="' + k + '"' + (gapsF.metric === k ? " selected" : "") + ">" + esc(r.metrics[k]) + "</option>";
+    }).join("");
+    var bdrOpts = Object.keys(bdrs).sort(function (a, b) { return bdrs[a].localeCompare(bdrs[b], "es"); }).map(function (e) {
+      return '<option value="' + esc(e) + '"' + (gapsF.bdr === e ? " selected" : "") + ">" + esc(bdrs[e]) + "</option>";
+    }).join("");
+    var body = document.getElementById("ppDBody");
+    body.innerHTML = '<div class="pp-gaps__filters">' +
+        '<label class="pp-date"><span>Métrica</span><select class="pr-filter__input" data-gf="metric" data-nosearch><option value="">Todas</option>' + metricOpts + "</select></label>" +
+        (r.staff ? '<label class="pp-date"><span>BDR</span><select class="pr-filter__input" data-gf="bdr"><option value="">Todos</option>' + bdrOpts + "</select></label>" : "") +
+      "</div>" +
+      (rows.length ? '<div class="pp-dtable-wrap"><table class="pp-dtable"><thead><tr><th>Métrica</th><th>Registro</th><th>Empresa</th><th>Fecha</th>' +
+        (r.staff ? "<th>BDR</th>" : "") + "<th>Qué falta</th></tr></thead><tbody>" +
+        rows.map(function (x) {
+          var rec = x.kind === "deal"
+            ? '<button type="button" class="pp-link" data-pp-deal="' + x.deal_id + '"><strong>' + esc(x.name || "#" + x.deal_id) + "</strong></button>" +
+              '<div class="pr-note">Negocio' + (x.stage_label ? " · " + esc(x.stage_label) : "") + "</div>"
+            : '<button type="button" class="pp-link" data-pp-contact="' + x.contact_id + '"><strong>' + esc(x.name || "#" + x.contact_id) + "</strong></button>" +
+              (x.email && x.email !== x.name ? '<div class="pr-note">' + esc(x.email) + "</div>" : "");
+          return "<tr><td>" + esc(x.metric_label) + "</td><td>" + rec + "</td>" +
+            "<td>" + (x.company_id ? '<a class="pp-link" href="prospecting-company.html?id=' + x.company_id + '" target="_blank" rel="noopener">' +
+              esc(x.company_name || "—") + "</a>" : '<span class="pr-note">Sin empresa</span>') + "</td>" +
+            "<td>" + esc(x.date ? P().fmtDate(x.date) : "—") + "</td>" +
+            (r.staff ? "<td>" + (x.attributed_to ? dot(x.attributed_to) + esc(x.attributed_name || x.attributed_to) : '<span class="pr-note">Sin BDR</span>') + "</td>" : "") +
+            '<td><span class="pp-gaps__miss">' + x.missing.map(function (m) { return esc(m.label); }).join(", ") + "</span>" +
+              (x.suggestion && x.suggestion.value ? '<div class="pr-note">Sugerida: ' + esc(P().fmtDate(x.suggestion.value)) + "</div>" : "") + "</td></tr>";
+        }).join("") + "</tbody></table></div>"
+        : '<p class="pr-note">' + (all.length ? "Nada con estos filtros." : "No falta nada: todo lo que se cargó cuenta en los paneles.") + "</p>");
+    body.onclick = null;
+    body.querySelectorAll("[data-gf]").forEach(function (sel) {
+      sel.onchange = function () { gapsF[sel.getAttribute("data-gf")] = sel.value; renderGaps(); };
+    });
+  }
+
   /* «Altas y bajas»: la tabla de inicio / fin de cada BDR, editable (sólo staff; el server
      frena igual). Usa el drawer del detalle sin el botón de CSV. Al guardar recarga los paneles
      ya armados, así la línea se mueve en todos. */
   function openTenure() {
     ensureDrawer();
+    gapsOpen = false;
     drawerM = null;
     document.getElementById("ppDTitle").textContent = "Altas y bajas de BDRs";
     document.getElementById("ppDSub").textContent = "Cuándo empezó y terminó cada persona. Marca la línea del mapa de calor en todos los paneles.";

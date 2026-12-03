@@ -465,6 +465,28 @@ Código en `backend/prospecting/` (`constants.py`, `store.py`, `workflows.py`) +
   filas: sólo arman el mapa `scheduled_by` → equipo, porque el backend filtra el equipo sólo por
   Scheduled By (`TEAMS`). Si eso cambia, «Equipo» deja de cuadrar. Not ICP toma el equipo por
   `owner` con el mismo mapa. Sólo frontend, sin endpoint nuevo.
+  **«Faltan datos» (2026-12-03)**: lo que no cuenta en un panel por un campo vacío.
+  `panels.metric_gaps()` / `contact_gaps()` / `deal_gaps()`. **Las reglas replican los WHERE de
+  `intro_calls` / `sqls_by_bdr` / `lead_quality`**: si cambia un filtro, cambiar `_contact_gaps` /
+  `_deal_gap` (mismo archivo). Paridad verificada: nada que hoy cuenta figura como faltante.
+  Reglas (desde `GAPS_SINCE` = 2026-01-01):
+  - **Intro call**: contacto con reunión (Meeting o Date of Meeting Scheduled) → exige Scheduled By,
+    Meeting Date & Time y Date of Meeting Scheduled.
+  - **SQL**: contacto con negocio con SQL Date → exige Scheduled By y Meeting.
+  - **SQL del negocio** (sólo staff): negocio en SQL … Closed Win, o Closed Lost que pasó por ahí
+    (`stage_dates`), sin SQL Date. La posición de la etapa sale de `prospect_deal_stages.position`.
+    Se sugiere la primera entrada a esas etapas y la persona la aplica con un click.
+  - **Lead Quality**: con MQL (AE) Lost Reason → exige Scheduled By y Meeting. Si es Closed Lost
+    con reunión y sin SQL → exige el motivo.
+  **Atribución** (decisión de la owner): Scheduled By; si falta, el owner del contacto y si no, el PO
+  de la empresa, sólo si es BDR (`users.role` con BDR). Sin BDR (inbound) no se avisa. Al
+  2026-12-03 eran 78 registros. Se muestra en tres lugares:
+  - en la ficha del contacto y del negocio, `metric_gaps` en GET y al guardar (`_with_gaps`, con
+    SAVEPOINT: nunca rompe la ficha), con un banner y links al campo;
+  - al guardar, un toast «Ahora cuenta» o «Todavía falta»;
+  - en la bandeja (`GET /prospecting/panels/gaps`, botón de la barra ‹ ›): una BDR ve lo suyo sin
+    negocios; staff ve todo, con filtro por BDR.
+  Las fichas disparan `prospecting:gaps-changed` y Paneles recarga la bandeja y el panel visible.
   **Inicio y fin de cada BDR (2026-11-13)**: tabla `prospect_bdr_tenure` (email, inicio, fin,
   `end_reason` = `left` | `role_change`), autocreada y **sembrada con la tabla «Status of Contract» de
   la owner** (`panels.SEED_TENURE`, `ON CONFLICT DO NOTHING`: lo corregido nunca se pisa). Motivo

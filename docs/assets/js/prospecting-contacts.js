@@ -218,6 +218,7 @@
       body += '<div class="pc-banner"><i class="fa-solid fa-circle-exclamation"></i><div><strong>La empresa pasó a Qualified / SQL.</strong> ' +
         "Completá los campos con <span class=\"pc-req\">*</span> para que deje de figurar como «Contacto incompleto».</div></div>";
     }
+    if (!isNew) body += gapBanner(c.metric_gaps);
     // Buscador de propiedades (2026-11-06): filtra entre todas las secciones.
     body += '<div class="pc-propsearch"><i class="fa-solid fa-magnifying-glass"></i>' +
       '<input type="search" class="pr-filter__input" id="pcPropQ" placeholder="Buscar propiedad…" autocomplete="off">' +
@@ -264,6 +265,7 @@
         historyHtml(c.events || []) + "</details>";
     }
     document.getElementById("pcBody").innerHTML = body;
+    bindGapLinks();
     bindCompanyBox();
     bindPropSearch();
     updateCounts();
@@ -653,6 +655,47 @@
     }).join("") + "</ul>";
   }
 
+  /* «Faltan datos» (2026-12-03): qué le falta al contacto para contar en Paneles
+     (`metric_gaps` del backend, panels.contact_gaps). Cada campo lleva a su control. */
+  function gapBanner(gaps) {
+    if (!gaps || !gaps.length) return "";
+    return gaps.map(function (g) {
+      return '<div class="pc-banner pc-banner--gap"><i class="fa-solid fa-chart-column"></i><div>' +
+        "Para que cuente como <strong>" + esc(g.metric_label) + "</strong> en Paneles falta: " +
+        g.missing.map(function (m) {
+          return '<button type="button" class="pc-gap-link" data-pc-gap="' + esc(m.key) + '">' + esc(m.label) + "</button>";
+        }).join(" · ") + "</div></div>";
+    }).join("");
+  }
+  function bindGapLinks() {
+    panel.querySelectorAll("[data-pc-gap]").forEach(function (b) {
+      b.onclick = function () {
+        var el = panel.querySelector('#pcBody [data-k="' + b.getAttribute("data-pc-gap") + '"]');
+        if (!el) return;
+        var grp = el.closest("details");
+        if (grp) grp.open = true;
+        var field = el.closest(".pc-field") || el;
+        field.scrollIntoView({ block: "center", behavior: "smooth" });
+        field.classList.add("is-flash");
+        setTimeout(function () { field.classList.remove("is-flash"); }, 1600);
+        var ctl = el.matches("input, select, textarea, button") ? el : el.querySelector("input, select, textarea, button");
+        if (ctl) ctl.focus({ preventScroll: true });
+      };
+    });
+  }
+  /* Después de guardar: lo que ya cuenta y lo que todavía no. */
+  function gapToast(before, after) {
+    var now = {};
+    after.forEach(function (g) { now[g.metric] = g; });
+    var parts = [];
+    before.forEach(function (g) { if (!now[g.metric]) parts.push("Ahora cuenta como <strong>" + esc(g.metric_label) + "</strong>."); });
+    after.forEach(function (g) {
+      parts.push('<span class="pr-toast__warn">Todavía no cuenta como ' + esc(g.metric_label) + ": falta " +
+        g.missing.map(function (m) { return esc(m.label); }).join(", ") + ".</span>");
+    });
+    return parts.length ? " " + parts.join(" ") : "";
+  }
+
   function save(c, isNew, opts) {
     var status = document.getElementById("pcStatus");
     var patch = {};
@@ -689,7 +732,10 @@
       var msg = '<i class="fa-regular fa-user"></i> ' + (isNew ? "Contacto creado." : "Contacto guardado.");
       if (opts.requireQualified && !saved.company_contact_incomplete) msg += " La empresa ya tiene su contacto completo.";
       if (applied.length) msg += " Workflow: " + applied.join(", ") + ".";
+      msg += gapToast(isNew ? [] : (c.metric_gaps || []), saved.metric_gaps || []);
       P().toast(msg);
+      // La bandeja «Faltan datos» de Paneles se recarga con esto.
+      document.dispatchEvent(new CustomEvent("prospecting:gaps-changed"));
       if (opts.requireQualified && saved.missing_required && saved.missing_required.length) {
         status.textContent = "Guardado. Faltan: " + saved.missing_required.map(label).join(", ");
         render(saved, Object.assign({}, opts, { contactId: saved.id }));

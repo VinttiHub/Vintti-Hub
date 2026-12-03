@@ -668,6 +668,8 @@ def _run_instant(cur, company_id: int | None, kind: str, changes: list, actor: s
 def _contact_response(cur, contact_id: int, applied: list) -> dict:
     out = store.get_contact(cur, contact_id) or {}
     out["workflows_applied"] = applied
+    if out:
+        _with_gaps(cur, out, "contact", contact_id)
     comp = engine.load_company(cur, out["company_id"]) if out and out.get("company_id") else None
     out["company_contact_incomplete"] = bool(comp and comp.get("contact_incomplete"))
     return out
@@ -705,6 +707,7 @@ def contact_get(contact_id: int):
                 (contact_id,),
             )
             row["enrollments"] = [dict(r) for r in cur.fetchall()]
+            _with_gaps(cur, row, "contact", contact_id)
     if row is None:
         return jsonify({"error": "not_found"}), 404
     if not _is_staff(_current_email()):
@@ -939,6 +942,38 @@ def deleted_allow_back(deleted_id: int):
 # --------------------------------------------------------------------------- #
 # Paneles (métricas de BDRs, 2026-11-06): filas a nivel registro, el front agrupa.
 # --------------------------------------------------------------------------- #
+@bp.get("/panels/gaps")
+def panel_gaps():
+    """Bandeja «Faltan datos» (2026-12-03): registros que no cuentan en un panel por un campo
+    vacío. Una BDR ve sólo lo atribuido a ella y nada de negocios; staff, todo (o `?bdr=`)."""
+    from prospecting import panels
+
+    email = _current_email()
+    with _Db() as cur:
+        denied = _gate(cur)
+        if denied:
+            return denied
+        staff = _is_staff(email)
+        who = ((request.args.get("bdr") or "").strip().lower() or None) if staff else email
+        out = panels.metric_gaps(cur, who, with_deals=staff)
+    out["staff"] = staff
+    return jsonify(_json_safe(out))
+
+
+def _with_gaps(cur, out: dict, obj: str, rid: int) -> None:
+    """`metric_gaps` en la ficha: qué le falta para contar en Paneles. Leer la ficha nunca
+    puede fallar por esto (SAVEPOINT: un error no aborta la transacción del request)."""
+    from prospecting import panels
+
+    cur.execute("SAVEPOINT metric_gaps")
+    try:
+        out["metric_gaps"] = panels.contact_gaps(cur, rid) if obj == "contact" else panels.deal_gaps(cur, rid)
+        cur.execute("RELEASE SAVEPOINT metric_gaps")
+    except Exception:  # noqa: BLE001
+        cur.execute("ROLLBACK TO SAVEPOINT metric_gaps")
+        out["metric_gaps"] = []
+
+
 @bp.get("/panels/<key>")
 def panel_data(key: str):
     from datetime import date as _date
@@ -1831,6 +1866,7 @@ def _deal_out(cur, deal_id: int, hub: dict | None = None) -> dict:
         out["candidates"] = deal_to_hub.waiting_candidates(cur, out)
         ok, why = deal_to_hub.applies(out)
         out["hub_rule"] = None if ok else why
+        _with_gaps(cur, out, "deal", deal_id)
     if hub:
         out["hub"] = {k: v for k, v in hub.items() if k != "after_commit"}
     return out

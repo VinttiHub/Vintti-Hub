@@ -619,6 +619,7 @@
       '<label class="pr-filter"><span class="pr-filter__label">Etapa</span><select class="pr-filter__input" id="pdStage">' +
         stageOptions(d.pipeline_key, d.stage_key) + "</select></label></section>";
     if (!isNew) body += hubBox(d);
+    if (!isNew) body += gapBanner(d.metric_gaps);
     // Empresa + contactos
     body += '<section class="pc-company"><span class="pr-filter__label">Empresa</span>' +
       '<div class="pc-company__row"><div class="pr-inbox__pick">' +
@@ -646,6 +647,7 @@
         historyHtml(d.events || []) + "</details>";
     }
     $("pdPanelBody").innerHTML = body;
+    bindGapBanner();
     if (isNew && pdCompany.name) {
       var nm = $("pdPanelBody").querySelector('[data-k="name"]');
       if (nm && !nm.value) nm.value = pdCompany.name;
@@ -805,6 +807,51 @@
     return String(a) === String(b);
   }
 
+  /* «Faltan datos» (2026-12-03): SQL Date vacía en un negocio que llegó a SQL o más, así que el
+     SQL no cuenta en Paneles. La fecha sugerida (primera entrada a SQL … Closed Win) sólo
+     llena el campo: lo guarda la persona («sugerencia + un click»). */
+  function gapBanner(gaps) {
+    if (!gaps || !gaps.length) return "";
+    return gaps.map(function (g) {
+      var sug = g.suggestion && g.suggestion.value;
+      return '<div class="pc-banner pc-banner--gap"><i class="fa-solid fa-chart-column"></i><div>' +
+        "Para que cuente como <strong>" + esc(g.metric_label) + "</strong> en Paneles falta: " +
+        g.missing.map(function (m) {
+          return '<button type="button" class="pc-gap-link" data-pd-gap="' + esc(m.key) + '">' + esc(m.label) + "</button>";
+        }).join(" · ") +
+        (sug ? '<div class="pd-gap-sug">Entró a SQL (o más) el <strong>' + esc(P().fmtDate(sug)) + "</strong>. " +
+          '<button type="button" class="pr-btn pd-mini" data-pd-gap-use="' + esc(g.suggestion.key) + '" data-v="' + esc(sug) + '">Usar esa fecha</button></div>' : "") +
+        "</div></div>";
+    }).join("");
+  }
+  function bindGapBanner() {
+    var body = $("pdPanelBody");
+    var focusField = function (key) {
+      var el = body.querySelector('.pc-group [data-k="' + key + '"]');
+      if (!el) return null;
+      var grp = el.closest("details");
+      if (grp) grp.open = true;
+      var field = el.closest(".pc-field") || el;
+      field.scrollIntoView({ block: "center", behavior: "smooth" });
+      field.classList.add("is-flash");
+      setTimeout(function () { field.classList.remove("is-flash"); }, 1600);
+      return el;
+    };
+    body.querySelectorAll("[data-pd-gap]").forEach(function (b) {
+      b.onclick = function () { var el = focusField(b.getAttribute("data-pd-gap")); if (el && el.focus) el.focus({ preventScroll: true }); };
+    });
+    body.querySelectorAll("[data-pd-gap-use]").forEach(function (b) {
+      b.onclick = function () {
+        var el = focusField(b.getAttribute("data-pd-gap-use"));
+        if (!el) return;
+        el.value = b.getAttribute("data-v");
+        el.dispatchEvent(new Event("input", { bubbles: true }));
+        el.dispatchEvent(new Event("change", { bubbles: true }));
+        $("pdStatus").textContent = "Fecha puesta: falta Guardar.";
+      };
+    });
+  }
+
   function save(isNew) {
     var status = $("pdStatus");
     var d = cur;
@@ -876,6 +923,7 @@
       else P().toast('<i class="fa-solid fa-handshake"></i> Negocio guardado.');
       if (last) render(last);
       status.textContent = "Guardado.";
+      document.dispatchEvent(new CustomEvent("prospecting:gaps-changed"));  // bandeja «Faltan datos»
       if (curOpts.onSaved) curOpts.onSaved(last);
     }).catch(function (err) { status.textContent = "Error: " + err.message; });
   }

@@ -671,3 +671,243 @@ PANELS = {
     "lead_quality_nextgen": lambda cur, f, t: lead_quality(cur, f, t, team="nextgen"),
     "not_icp_reason": not_icp_reason,
 }
+
+
+# --------------------------------------------------------------------------- #
+# Faltan datos (2026-12-03): qué le falta a un registro para contar en un panel.
+# --------------------------------------------------------------------------- #
+# Las BDRs pierden SQLs / intro calls porque falta un campo que exigen los filtros de arriba.
+# Las reglas de acá REPLICAN esos WHERE campo por campo: si cambia un filtro de sqls_by_bdr /
+# intro_calls / lead_quality, cambiar su regla en `_contact_gaps` / `deal_gaps`.
+# Atribución (decisión de la owner): Scheduled By; si falta, el owner del contacto y si no, el
+# Prospecting Owner de la empresa, SÓLO si es BDR. Sin BDR (inbound de MKT) no se avisa nada.
+GAPS_SINCE = date(2026, 1, 1)  # el YTD de los paneles
+GAP_METRICS = {"intro": "Intro call", "sql": "SQL", "lq": "Lead Quality"}
+_CONTACT_GAP_FIELDS = ("scheduled_by", "meeting_datetime", "date_of_meeting_scheduled", "mql_ae_lost_reason")
+
+
+def _gap_label(key: str) -> str:
+    from prospecting.contact_fields import CONTACT_FIELDS_BY_KEY
+
+    f = CONTACT_FIELDS_BY_KEY.get(key)
+    return f["label"] if f else key
+
+
+def _bdr_emails(cur) -> set[str]:
+    cur.execute(
+        "SELECT LOWER(TRIM(email_vintti)) AS e FROM users "
+        "WHERE UPPER(COALESCE(role, '')) LIKE %s AND NULLIF(TRIM(email_vintti), '') IS NOT NULL",
+        (BDR_ROLE_PATTERN,),
+    )
+    return {r["e"] for r in cur.fetchall()}
+
+
+def _is_internal(email) -> bool:
+    e = (email or "").lower()
+    return any(e.endswith("@" + d) for d in INTERNAL_DOMAINS)
+
+
+def _day(v) -> str | None:
+    """'2026-03-04T15:00:00Z' / '2026-03-04' / date -> '2026-03-04'."""
+    if not v:
+        return None
+    return v.isoformat()[:10] if hasattr(v, "isoformat") else str(v)[:10]
+
+
+def _contact_candidates(cur, contact_id: int | None = None) -> list[dict]:
+    """Contactos con alguna señal de intro call / SQL / Lead Quality, con todo lo que miran las reglas."""
+    where = "ct.id = %s" if contact_id else (
+        "(NULLIF(ct.props->>'scheduled_by', '') IS NOT NULL OR NULLIF(ct.props->>'meeting_datetime', '') IS NOT NULL"
+        " OR NULLIF(ct.props->>'date_of_meeting_scheduled', '') IS NOT NULL"
+        " OR NULLIF(ct.props->>'mql_ae_lost_reason', '') IS NOT NULL OR ct.lead_life = 'Closed Lost'"
+        " OR EXISTS (SELECT 1 FROM prospect_deal_contacts dc JOIN prospect_deals d ON d.id = dc.deal_id"
+        "            WHERE dc.contact_id = ct.id AND NOT d.is_dummy AND NULLIF(d.props->>'sql_date', '') IS NOT NULL))")
+    cur.execute(
+        f"""
+        SELECT ct.id AS contact_id,
+               COALESCE(NULLIF(TRIM(CONCAT_WS(' ', ct.first_name, ct.last_name)), ''), ct.email) AS name,
+               ct.email, ct.company_id, c.name AS company_name, ct.lead_life, ct.created_at,
+               NULLIF(ct.props->>'scheduled_by', '') AS scheduled_by,
+               NULLIF(ct.props->>'meeting_datetime', '') AS meeting_datetime,
+               NULLIF(ct.props->>'date_of_meeting_scheduled', '') AS date_of_meeting_scheduled,
+               NULLIF(ct.props->>'mql_ae_lost_reason', '') AS mql_ae_lost_reason,
+               LOWER(NULLIF(ct.owner_email, '')) AS contact_owner,
+               LOWER(NULLIF(c.prospecting_owner_email, '')) AS company_owner,
+               (SELECT MAX((d.props->>'sql_date')::date) FROM prospect_deal_contacts dc
+                  JOIN prospect_deals d ON d.id = dc.deal_id
+                 WHERE dc.contact_id = ct.id AND NOT d.is_dummy
+                   AND NULLIF(d.props->>'sql_date', '') IS NOT NULL) AS sql_date
+          FROM prospect_contacts ct
+          LEFT JOIN prospect_companies c ON c.id = ct.company_id
+         WHERE NOT ct.is_dummy AND {where}
+        """,
+        (contact_id,) if contact_id else (),
+    )
+    return [dict(r) for r in cur.fetchall()]
+
+
+def _attributed(r: dict, bdrs: set[str]) -> str | None:
+    sb = (r.get("scheduled_by") or "").strip().lower()
+    if sb:
+        return sb
+    for e in (r.get("contact_owner"), r.get("company_owner")):
+        if e and e in bdrs:
+            return e
+    return None
+
+
+def _contact_gaps(r: dict, bdrs: set[str]) -> list[dict]:
+    """Faltantes de UN contacto: [{metric, date, attributed_to, missing: [keys]}]. Mismas
+    reglas para la ficha y para la bandeja: no pueden diferir."""
+    who = _attributed(r, bdrs)
+    if not who:
+        return []
+    since = GAPS_SINCE.isoformat()
+    has = {k: bool(r.get(k)) for k in _CONTACT_GAP_FIELDS}
+    meeting_day = _day(r.get("meeting_datetime"))
+    out = []
+
+    def add(metric, day, required):
+        missing = [k for k in required if not has[k]]
+        if missing and day and day >= since:
+            out.append({"metric": metric, "date": day, "attributed_to": who, "missing": missing})
+
+    internal = _is_internal(r.get("email"))
+    # Intro call (intro_calls): señal = la reunión (Meeting o Date of Meeting Scheduled).
+    if not internal and who not in EXCLUDED_SCHEDULERS and (has["meeting_datetime"] or has["date_of_meeting_scheduled"]):
+        add("intro", _day(r.get("date_of_meeting_scheduled")) or meeting_day,
+            ("scheduled_by", "meeting_datetime", "date_of_meeting_scheduled"))
+    # SQL (sqls_by_bdr), lo del contacto: un negocio con SQL Date y al contacto le falta algo.
+    if not internal and who not in EXCLUDED_SCHEDULERS and r.get("sql_date"):
+        add("sql", _day(r["sql_date"]), ("scheduled_by", "meeting_datetime"))
+    # Lead Quality (lead_quality): con motivo le falta lo demás; Closed Lost con reunión y sin
+    # haber llegado a SQL le falta el motivo.
+    if who not in LQ_EXCLUDED_SCHEDULERS:
+        if has["mql_ae_lost_reason"]:
+            add("lq", meeting_day or _day(r.get("created_at")), ("scheduled_by", "meeting_datetime"))
+        elif r.get("lead_life") == "Closed Lost" and has["meeting_datetime"] and not r.get("sql_date"):
+            add("lq", meeting_day, ("mql_ae_lost_reason", "scheduled_by"))
+    return out
+
+
+def _sql_stage_range(cur) -> dict:
+    """{pipeline_key: (position de 'sql', position de la ganada)}: SQL … Closed Win."""
+    cur.execute(
+        """
+        SELECT pipeline_key,
+               MAX(position) FILTER (WHERE stage_key = 'sql') AS lo,
+               MAX(position) FILTER (WHERE is_won) AS hi
+          FROM prospect_deal_stages GROUP BY 1
+        """
+    )
+    return {r["pipeline_key"]: (r["lo"], r["hi"]) for r in cur.fetchall() if r["lo"] is not None and r["hi"] is not None}
+
+
+def _deal_candidates(cur, deal_id: int | None = None) -> list[dict]:
+    """Negocios sin SQL Date que están (o pasaron) por SQL … Closed Win."""
+    cur.execute(
+        f"""
+        SELECT d.id AS deal_id, d.name, d.company_id, c.name AS company_name, d.pipeline_key,
+               d.stage_key, st.position, st.label AS stage_label, st.is_closed, st.is_won,
+               d.stage_dates, d.created_at,
+               (SELECT LOWER(NULLIF(ct.props->>'scheduled_by', '')) FROM prospect_deal_contacts dc
+                  JOIN prospect_contacts ct ON ct.id = dc.contact_id
+                 WHERE dc.deal_id = d.id AND NULLIF(ct.props->>'scheduled_by', '') IS NOT NULL
+                 ORDER BY ct.id LIMIT 1) AS scheduled_by,
+               LOWER(NULLIF(c.prospecting_owner_email, '')) AS company_owner
+          FROM prospect_deals d
+          LEFT JOIN prospect_companies c ON c.id = d.company_id
+          LEFT JOIN prospect_deal_stages st ON st.pipeline_key = d.pipeline_key AND st.stage_key = d.stage_key
+         WHERE NOT d.is_dummy AND NULLIF(d.props->>'sql_date', '') IS NULL
+           {"AND d.id = %s" if deal_id else ""}
+        """,
+        (deal_id,) if deal_id else (),
+    )
+    return [dict(r) for r in cur.fetchall()]
+
+
+def _deal_gap(r: dict, ranges: dict, positions: dict, bdrs: set[str]) -> dict | None:
+    """SQL Date faltante + sugerencia: la primera entrada a una etapa SQL … Closed Win
+    (`stage_dates`). Sugerencia, nunca se escribe sola."""
+    rg = ranges.get(r["pipeline_key"])
+    if not rg:
+        return None
+    lo, hi = rg
+    reached = []
+    for k, ts in (r.get("stage_dates") or {}).items():
+        pk, _, sk = k.partition(":")
+        pos = positions.get((pk, sk))
+        if pk == r["pipeline_key"] and pos is not None and lo <= pos <= hi and ts:
+            reached.append(str(ts))
+    in_range = r.get("position") is not None and lo <= r["position"] <= hi
+    if not in_range and not reached:
+        return None
+    suggestion = _day(min(reached)) if reached else None
+    day = suggestion or _day(r.get("created_at"))
+    if not day or day < GAPS_SINCE.isoformat():
+        return None
+    who = r.get("scheduled_by") or (r["company_owner"] if r.get("company_owner") in bdrs else None)
+    return {"metric": "sql", "date": day, "attributed_to": who, "missing": ["sql_date"],
+            "suggestion": {"key": "sql_date", "value": suggestion} if suggestion else None}
+
+
+def _stage_positions(cur) -> dict:
+    cur.execute("SELECT pipeline_key, stage_key, position FROM prospect_deal_stages")
+    return {(r["pipeline_key"], r["stage_key"]): r["position"] for r in cur.fetchall()}
+
+
+def _missing_out(keys: list[str], deal: bool = False) -> list[dict]:
+    return [{"key": k, "label": "SQL Date (negocio)" if deal and k == "sql_date" else _gap_label(k)} for k in keys]
+
+
+def contact_gaps(cur, contact_id: int) -> list[dict]:
+    """Para la ficha del contacto: [{metric, metric_label, missing: [{key, label}]}]."""
+    rows = _contact_candidates(cur, contact_id)
+    if not rows:
+        return []
+    return [{"metric": g["metric"], "metric_label": GAP_METRICS[g["metric"]], "missing": _missing_out(g["missing"])}
+            for g in _contact_gaps(rows[0], _bdr_emails(cur))]
+
+
+def deal_gaps(cur, deal_id: int) -> list[dict]:
+    """Para la ficha del negocio (staff): SQL Date faltante con su sugerencia."""
+    rows = _deal_candidates(cur, deal_id)
+    if not rows:
+        return []
+    g = _deal_gap(rows[0], _sql_stage_range(cur), _stage_positions(cur), _bdr_emails(cur))
+    if not g:
+        return []
+    return [{"metric": "sql", "metric_label": GAP_METRICS["sql"], "missing": _missing_out(g["missing"], deal=True),
+             "suggestion": g["suggestion"]}]
+
+
+def metric_gaps(cur, email: str | None = None, with_deals: bool = True) -> dict:
+    """Bandeja «Faltan datos»: todo lo que no cuenta por un campo vacío. Con `email`, sólo lo
+    atribuido a esa persona (lo que ve una BDR). `with_deals`: los negocios, sólo staff."""
+    bdrs = _bdr_emails(cur)
+    rows = []
+    for r in _contact_candidates(cur):
+        for g in _contact_gaps(r, bdrs):
+            rows.append({"kind": "contact", "metric": g["metric"], "metric_label": GAP_METRICS[g["metric"]],
+                         "contact_id": r["contact_id"], "name": r["name"], "email": r["email"],
+                         "company_id": r["company_id"], "company_name": r["company_name"], "date": g["date"],
+                         "attributed_to": g["attributed_to"], "missing": _missing_out(g["missing"])})
+    if with_deals:
+        ranges, positions = _sql_stage_range(cur), _stage_positions(cur)
+        for r in _deal_candidates(cur):
+            g = _deal_gap(r, ranges, positions, bdrs)
+            if g:
+                rows.append({"kind": "deal", "metric": "sql", "metric_label": GAP_METRICS["sql"],
+                             "deal_id": r["deal_id"], "name": r["name"], "stage_label": r["stage_label"],
+                             "company_id": r["company_id"], "company_name": r["company_name"], "date": g["date"],
+                             "attributed_to": g["attributed_to"], "missing": _missing_out(g["missing"], deal=True),
+                             "suggestion": g["suggestion"]})
+    if email:
+        e = email.strip().lower()
+        rows = [x for x in rows if x["attributed_to"] == e]
+    people = sorted({x["attributed_to"] for x in rows if x["attributed_to"]})
+    names = dict(zip(people, _names(cur, people))) if people else {}
+    for x in rows:
+        x["attributed_name"] = names.get(x["attributed_to"]) if x["attributed_to"] else None
+    rows.sort(key=lambda x: (x["date"] or ""), reverse=True)
+    return {"rows": rows, "metrics": GAP_METRICS, "since": GAPS_SINCE.isoformat()}
