@@ -195,6 +195,8 @@ def refresh(cur, force: bool = False) -> None:
     C.FIELDS[:] = comp
     C.FIELDS_BY_KEY.clear()
     C.FIELDS_BY_KEY.update({f["key"]: f for f in comp})
+    OB.OBJECTS["company"]["fields"].clear()
+    OB.OBJECTS["company"]["fields"].update(OB._company_condition_fields())
     custom_company = [f["key"] for f in comp if f.get("custom")]
     C.EDITABLE_FIELDS[:] = _BASE_EDITABLE + custom_company
     OB.OBJECTS["company"]["editable"].clear()

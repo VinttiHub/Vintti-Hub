@@ -59,11 +59,27 @@ def _deal_condition_fields() -> dict:
         out[g["key"]] = g
     return out
 
+# Campos calculados de la empresa: sólo para condiciones (no se editan, no tienen historial
+# ni van en la ficha). engine.load_company() arma la misma clave para la evaluación en Python.
+COMPANY_COMPUTED = {
+    "contacts_count": {
+        "key": "contacts_count", "label": "Número de contactos asociados", "type": "number",
+        "storage": "expr", "computed": True,
+        "sql": "(SELECT COUNT(*) FROM prospect_contacts cc WHERE cc.company_id = prospect_companies.id)",
+    },
+}
+
+
+def _company_condition_fields() -> dict:
+    """Catálogo de empresa + los calculados. properties.refresh() lo reconstruye en el lugar."""
+    return {**FIELDS_BY_KEY, **COMPANY_COMPUTED}
+
+
 OBJECTS = {
     "company": {
         "label": "Empresas",
         "table": "prospect_companies",
-        "fields": FIELDS_BY_KEY,
+        "fields": _company_condition_fields(),
         "editable": set(EDITABLE_FIELDS),
         "history": set(EDITABLE_FIELDS) | set(CLAY_FIELDS),
         "event_fk": "company_id",

@@ -1458,6 +1458,19 @@ def _deal_condition_schema(cur) -> list[dict]:
     return out
 
 
+def _workflow_objects() -> dict:
+    """Como _object_schema(), más los calculados de empresa (objects.COMPANY_COMPUTED), que
+    sólo sirven en condiciones: no van en las fichas."""
+    from prospecting.objects import COMPANY_COMPUTED
+
+    out = _object_schema()
+    out["company"]["fields"] = out["company"]["fields"] + [
+        {**{k: v for k, v in f.items() if k != "sql"}, "editable": False, "history": False}
+        for f in COMPANY_COMPUTED.values()
+    ]
+    return out
+
+
 def options(cur) -> dict:
     bdrs = list_bdrs(cur)
     return {
@@ -1496,7 +1509,7 @@ def options(cur) -> dict:
             "branches": BRANCHES,
             "weekdays": WEEKDAYS,
             "history_fields": sorted(set(EDITABLE_FIELDS) | set(CLAY_FIELDS)),
-            "objects": _object_schema(),
+            "objects": _workflow_objects(),
             # Campos de negocio para las condiciones `deal.*` («Algún negocio · …»). Aparte
             # de `objects`: no hay workflows de negocio.
             "deal_fields": _deal_condition_schema(cur),

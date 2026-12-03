@@ -46,6 +46,13 @@
   asociada» de HubSpot). `contact.<key>` en uno de empresa = «tiene algún contacto que…». La
   paridad SQL↔Python se prueba en los dos objetos y en las cruzadas. La memoria «ya cumplía»
   pasó a `prospect_wf_match (workflow_id, record_id)`.
+- **Campos calculados de empresa** (`objects.COMPANY_COMPUTED`, 2026-12-03): hoy
+  «Número de contactos asociados» (`contacts_count`, número). Sólo condiciones: no se edita,
+  no tiene historial ni va en la ficha (`store._workflow_objects()` lo suma únicamente al
+  `workflow_schema`). En SQL es un `COUNT` (`storage: "expr"`) y en Python lo arma
+  `engine.load_company()` con el mismo COUNT. `properties.refresh()` reconstruye
+  `OBJECTS["company"]["fields"]` con `_company_condition_fields()`: ya no es el mismo dict
+  que `FIELDS_BY_KEY`. Lo pidió la owner para el wf 1 («Libre prospección», contactos = 0).
 - Los workflows de la primera versión (`conditions` + `actions`) los convierte
   `workflows.normalize()` al leerlos. `prospect_workflow_enrollments` quedó sin uso.
 - **Pruebas**: botón *Test panel* (sólo admin) siembra empresas `is_dummy`, que los BDRs no

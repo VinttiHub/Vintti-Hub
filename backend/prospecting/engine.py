@@ -200,7 +200,13 @@ def load_company(cur, company_id: int, lock: bool = False) -> dict | None:
         (company_id,),
     )
     row = cur.fetchone()
-    return store.flatten_company(row) if row else None
+    if not row:
+        return None
+    out = store.flatten_company(row)
+    # Calculado (objects.COMPANY_COMPUTED): el mismo COUNT que su expresión SQL.
+    cur.execute("SELECT COUNT(*) AS n FROM prospect_contacts WHERE company_id = %s", (company_id,))
+    out["contacts_count"] = cur.fetchone()["n"]
+    return out
 
 
 def load_contact(cur, contact_id: int, lock: bool = False) -> dict | None:
