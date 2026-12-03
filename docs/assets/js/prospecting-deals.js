@@ -802,6 +802,10 @@
 
   function sameValue(a, b, type) {
     if (isEmpty(a) && isEmpty(b)) return true;
+    // Fecha y hora: la base guarda UTC con segundos y el control muestra la hora local sin
+    // segundos. Se compara como la ficha del contacto (toLocalInput); si no, cada «Guardar»
+    // reescribía la fecha sin segundos (2026-12-03, First Deep Dive Date de Arcady Media).
+    if (type === "datetime") return C().sameValue(a, b, type);
     if (type === "date") return String(a || "").slice(0, 10) === String(b || "");
     if (type === "number") return Number(a) === Number(b);
     return String(a) === String(b);

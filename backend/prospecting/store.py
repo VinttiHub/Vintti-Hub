@@ -2263,7 +2263,9 @@ def set_contact_company(cur, contact_id: int, company_id: int | None, actor: str
         return r["name"] if r else f"#{cid}"
 
     old_name, new_name = _name(old), _name(company_id)
-    for cid in {old, company_id}:
+    # Una fila por empresa real (con «sin empresa» de un lado, una sola: si no, el historial
+    # del contacto mostraba el cambio dos veces).
+    for cid in ({old, company_id} - {None}) or {None}:
         log_event(cur, cid, source, actor, "company", old_name, new_name, contact_id=contact_id)
     recompute_contact_incomplete(cur, old)
     recompute_contact_incomplete(cur, company_id)

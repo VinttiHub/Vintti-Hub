@@ -880,8 +880,10 @@ def set_company(cur, deal_id: int, company_id: int | None, actor: str | None, so
             raise LookupError("company")
         new_name = c["name"]
     cur.execute("UPDATE prospect_deals SET company_id = %s, updated_at = NOW() WHERE id = %s", (company_id, deal_id))
-    # El cambio queda en la actividad de las dos empresas.
-    for cid in {d["company_id"], company_id}:
+    # El cambio queda en la actividad de las dos empresas. Si una es «sin empresa», una sola
+    # fila: la de company_id NULL también salía en el historial del negocio (dos «Empresa: — →
+    # Arcady Media» iguales, 2026-12-03).
+    for cid in ({d["company_id"], company_id} - {None}) or {None}:
         store.log_event(cur, cid, source, actor, "company", d["name"], new_name, deal_id=deal_id)
     return True
 
