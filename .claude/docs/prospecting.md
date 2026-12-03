@@ -321,6 +321,12 @@ Código en `backend/prospecting/` (`constants.py`, `store.py`, `workflows.py`) +
   `emit_event()` por registro y un `tick()` por empresa. Lo usa cualquiera con acceso (como la
   edición de a uno); inscribir en workflow sigue siendo de `WORKFLOW_EDITORS`. Empresas: sólo
   `EDITABLE_FIELDS`; contactos: todo el catálogo menos `email` (único). Tope `BULK_MAX` = 1000.
+  **«o las primeras [N]» (2026-12-03)**: con la página tildada y el filtro con más registros, la barra
+  ofrece elegir N (hasta `min(total, 1000)`); manda `filters` + `limit` y `_bulk_target_ids()` toma
+  los primeros N por id (el orden de `company_ids()` / `contact_ids()`, no el de la tabla). Sirve
+  para corregir de a tandas: lo editado deja de cumplir el filtro y la siguiente tanda avanza sola.
+  Vale igual para Eliminar, Exportar y «Por segmento». El JS repite el tope en `BULK_MAX` de
+  `prospecting.js`: si cambia uno, cambiar el otro.
 - **Eliminar (2026-11-06)**: Acciones → «Eliminar» (tildados o todos los del filtro), desde el
   2026-11-09 todos menos los BDRs (`_gate(cur, staff=True)` = admin + `WORKFLOW_EDITORS` +
   `EXTRA_ACCESS_EMAILS`, `can_delete` de `/me`; también el `DELETE /contacts/<id>` del panel).

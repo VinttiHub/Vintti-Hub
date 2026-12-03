@@ -501,12 +501,36 @@
     renderBulk();
   }
 
-  /* Barra: «N seleccionadas · [Seleccionar las N del filtro] · Acciones ▾ · Deseleccionar». */
-  function selectionHead(n, allMode, pageAll, total, noun, kind) {
-    return "<strong>" + (allMode ? "Todas las " + total.toLocaleString() : n) + "</strong> " + noun + (n === 1 && !allMode ? "" : "s") +
-      " seleccionada" + (n === 1 && !allMode ? "" : "s") +
+  /* Máximo por vez de Editar / Eliminar en masa (= BULK_MAX de prospecting_routes.py). */
+  var BULK_MAX = 1000;
+  /* Lo que viaja al backend: los tildados, todos los del filtro, o los primeros N del
+     filtro (`limit`, ordenados por id en _bulk_target_ids). */
+  function selTarget(all, ids) {
+    if (!all) return { ids: ids };
+    return all.limit ? { filters: all.filters, limit: all.limit } : { filters: all.filters };
+  }
+  /* Lee el número de «las primeras [N]» de la barra: entre 1 y min(total, BULK_MAX). */
+  function firstN(bar, total) {
+    var inp = bar.querySelector("[data-bulk-first-n]");
+    var n = Math.floor(Number(inp && inp.value));
+    if (!(n >= 1)) return 0;
+    return Math.min(n, total, BULK_MAX);
+  }
+  /* Barra: «N seleccionadas · [Seleccionar las N del filtro] · [las primeras N] · Acciones ▾ · Deseleccionar». */
+  function selectionHead(n, all, pageAll, total, noun, kind) {
+    var allMode = !!all;
+    var count = allMode ? (all.limit ? all.total.toLocaleString() : "Todas las " + total.toLocaleString()) : n;
+    var plural = !(n === 1 && !allMode) && !(allMode && all.total === 1);
+    var cap = Math.min(total, BULK_MAX);
+    return "<strong>" + count + "</strong> " + noun + (plural ? "s" : "") +
+      " seleccionada" + (plural ? "s" : "") +
+      (allMode && all.limit ? ' <span class="pr-bulk__hint">(las primeras del filtro)</span>' : "") +
       (pageAll && !allMode && total > n
-        ? '<button type="button" class="pr-wf-link pr-bulk__all" data-bulk-all="1">Seleccionar las ' + total.toLocaleString() + " que coinciden con los filtros</button>" : "") +
+        ? '<button type="button" class="pr-wf-link pr-bulk__all" data-bulk-all="1">Seleccionar las ' + total.toLocaleString() + " que coinciden con los filtros</button>" +
+          (total > BULK_MAX ? ' <span class="pr-bulk__hint">(editar o eliminar: máximo ' + BULK_MAX.toLocaleString() + " por vez)</span>" : "") +
+          '<span class="pr-bulk__first">o las primeras ' +
+            '<input type="number" class="pr-filter__input pr-bulk__n" data-bulk-first-n min="1" max="' + cap + '" value="' + cap + '" aria-label="Cuántas seleccionar">' +
+            '<button type="button" class="pr-wf-link" data-bulk-first="1">Seleccionar</button></span>' : "") +
       '<button type="button" class="pr-btn pr-btn--primary pr-bulk__actions" data-bulk-actions="' + kind + '" aria-haspopup="menu">' +
         'Acciones <i class="fa-solid fa-chevron-down"></i></button>';
   }
@@ -526,7 +550,7 @@
     if (!canSelect() || (!ids.length && !selAll)) { bar.hidden = true; return; }
     var pageAll = lastRows.length > 0 && lastRows.every(function (r) { return selected[r.id]; });
     bar.hidden = false;
-    bar.innerHTML = selectionHead(ids.length, !!selAll, pageAll, state.total, "empresa", "company") +
+    bar.innerHTML = selectionHead(ids.length, selAll, pageAll, state.total, "empresa", "company") +
       '<button type="button" class="pr-btn" id="prBulkClear">Deseleccionar</button>';
   }
 
@@ -739,7 +763,7 @@
     var n = all ? all.total : ids.length;
     return { isCo: isCo, all: all, ids: ids, n: n,
       noun: isCo ? (n === 1 ? "empresa" : "empresas") : (n === 1 ? "contacto" : "contactos"),
-      target: all ? { filters: all.filters } : { ids: ids } };
+      target: selTarget(all, ids) };
   }
   function openExport(kind) {
     var si = selectionInfo(kind);
@@ -883,7 +907,7 @@
       var value = clear ? null : PC.readFieldValue(el);
       if (!clear && (value == null || (Array.isArray(value) && !value.length))) return err("Elegí un valor, o tildá «Dejarla vacía en todos».");
       if (!confirm("Vas a cambiar «" + f.label + "» a «" + bulkValueLabel(f, value) + "» en " + n.toLocaleString() + " " + noun + ". ¿Seguir?")) return;
-      var body = Object.assign(all ? { filters: all.filters } : { ids: ids }, { field: f.key, value: value });
+      var body = Object.assign(selTarget(all, ids), { field: f.key, value: value });
       running = true;
       box.classList.add("is-busy");
       box.querySelectorAll("button, select, input, textarea").forEach(function (x) { x.disabled = true; });
@@ -954,7 +978,7 @@
       box.querySelectorAll("button, input").forEach(function (x) { x.disabled = true; });
       b.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Eliminando…';
       err("");
-      var body = all ? { filters: all.filters } : { ids: ids };
+      var body = selTarget(all, ids);
       api("/prospecting/" + (isCo ? "companies" : "contacts") + "/delete", { method: "POST", body: JSON.stringify(body) }).then(function (r) {
         running = false;
         close();
@@ -1560,7 +1584,7 @@
     if (!ids.length && !ctSelAll) { bar.hidden = true; return; }
     var pageAll = ctRows.length > 0 && ctRows.every(function (c) { return ctSelected[c.id]; });
     bar.hidden = false;
-    bar.innerHTML = selectionHead(ids.length, !!ctSelAll, pageAll, ctState.total, "contacto", "contact")
+    bar.innerHTML = selectionHead(ids.length, ctSelAll, pageAll, ctState.total, "contacto", "contact")
       .replace(/seleccionada/g, "seleccionado").replace(/Todas las/, "Todos los").replace(/Seleccionar las/, "Seleccionar los") +
       '<button type="button" class="pr-btn" data-ct-clear="1">Deseleccionar</button>';
   }
@@ -1687,6 +1711,10 @@
       if (!b) return;
       if (b.hasAttribute("data-bulk-actions")) { e.stopPropagation(); bulkActionsMenu(b, "contact"); }
       if (b.hasAttribute("data-bulk-all")) { ctSelAll = { filters: ctFilters(), total: ctState.total }; renderCtBulk(); }
+      if (b.hasAttribute("data-bulk-first")) {
+        var cn = firstN($("prCtBulk"), ctState.total);
+        if (cn) { ctSelAll = { filters: ctFilters(), total: cn, limit: cn }; renderCtBulk(); }
+      }
       if (b.hasAttribute("data-ct-clear")) {
         ctSelected = {}; ctSelAll = null;
         document.querySelectorAll("#prCtBody [data-ct-sel]").forEach(function (cb) { cb.checked = false; cb.closest("tr").classList.remove("is-selected"); });
@@ -3000,6 +3028,15 @@
       if (!e.target.checked) selAll = null;
       renderRows(lastRows);
     });
+    /* Enter en «las primeras [N]» = click en «Seleccionar» (las dos barras). */
+    ["prBulk", "prCtBulk"].forEach(function (id) {
+      $(id).addEventListener("keydown", function (e) {
+        if (e.key !== "Enter" || !e.target.hasAttribute("data-bulk-first-n")) return;
+        e.preventDefault();
+        var go = $(id).querySelector("[data-bulk-first]");
+        if (go) go.click();
+      });
+    });
     $("prBulk").addEventListener("click", function (e) {
       var b = e.target.closest("button");
       if (!b) return;
@@ -3009,6 +3046,14 @@
         var f = currentFilters();
         delete f.page; delete f.page_size; delete f.sort;
         selAll = { filters: f, total: state.total };
+        renderBulk();
+      }
+      if (b.hasAttribute("data-bulk-first")) {
+        var n = firstN($("prBulk"), state.total);
+        if (!n) return;
+        var ff = currentFilters();
+        delete ff.page; delete ff.page_size; delete ff.sort;
+        selAll = { filters: ff, total: n, limit: n };
         renderBulk();
       }
     });

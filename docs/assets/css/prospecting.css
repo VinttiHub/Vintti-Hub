@@ -1400,6 +1400,11 @@
 .pr-bulk .pr-filter__input { width: 260px; }
 .pr-bulk .pr-bulk__all { color: var(--pr-violet); font-weight: 600; }
 .pr-bulk .pr-bulk__actions i { margin-left: 4px; font-size: 10px; }
+/* «o las primeras [N] Seleccionar»: tandas de hasta 1000 cuando el filtro trae más */
+.pr-bulk .pr-bulk__first { display: inline-flex; align-items: center; gap: 6px; color: var(--pr-ink-2); }
+.pr-bulk .pr-bulk__first .pr-wf-link { color: var(--pr-violet); font-weight: 600; }
+.pr-bulk .pr-filter__input.pr-bulk__n { width: 84px; padding: 4px 8px; }
+.pr-bulk .pr-bulk__hint { color: var(--pr-ink-2); font-size: 12px; }
 .pr-pop.pr-pop--actions { width: 260px; }
 .pr-pop__item.is-disabled { cursor: not-allowed; opacity: .5; }
 .pr-pop__item.is-disabled:hover { background: transparent; }

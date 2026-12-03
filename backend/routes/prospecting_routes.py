@@ -1013,6 +1013,17 @@ def _bulk_target_ids(cur, body: dict, obj: str, limit: int = BULK_MAX):
             if err:
                 return None, err
             ids = store.contact_ids(cur, filters)
+        # «Seleccionar las primeras N»: los primeros N del filtro (por id, como company_ids /
+        # contact_ids), para avanzar de a tandas cuando el filtro supera el máximo por vez.
+        first = body.get("limit")
+        if first is not None:
+            try:
+                first = int(first)
+            except (TypeError, ValueError):
+                return None, (jsonify({"error": "`limit` tiene que ser un número."}), 400)
+            if first < 1:
+                return None, (jsonify({"error": "`limit` tiene que ser mayor a 0."}), 400)
+            ids = ids[:min(first, limit)]
     else:
         return None, (jsonify({"error": "Mandá `ids` o `filters`."}), 400)
     if not ids:
