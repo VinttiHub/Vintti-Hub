@@ -198,6 +198,8 @@
                 return p.group === g ? '<option value="' + i + '">' + esc(p.title) + "</option>" : "";
               }).join("") + "</optgroup>";
             }).join("") + "</select></div>" +
+          '<button type="button" class="pr-btn pp-nav__export" data-nav-export title="Un CSV con SQLs, Intro calls, Lead Quality y Not ICP, con el Desde/Hasta del panel visible">' +
+            '<i class="fa-solid fa-file-csv"></i> Descargar todo</button>' +
           '<span class="pp-nav__count" data-nav-count></span>' +
           '<button type="button" class="pp-nav__arrow" data-nav="1" aria-label="Panel siguiente"><i class="fa-solid fa-chevron-right"></i></button>' +
         "</nav>" +
@@ -205,6 +207,8 @@
       root.querySelector(".pp-nav").addEventListener("click", function (e) {
         var b = e.target.closest("[data-nav]");
         if (b) go(current + Number(b.getAttribute("data-nav")));
+        var x = e.target.closest("[data-nav-export]");
+        if (x) exportAll(x);
       });
       root.querySelector("[data-nav-select]").addEventListener("change", function (e) { go(Number(e.target.value)); });
       document.addEventListener("keydown", function (e) {
@@ -369,6 +373,83 @@
     drawer.setAttribute("aria-hidden", "false");
   }
 
+  /* CSV con BOM (Excel abre bien los acentos): cols = [[clave, título], …]. */
+  function downloadCsv(filename, cols, rows) {
+    var q = function (v) { v = v == null ? "" : String(v); return /[",\n;]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
+    var csv = "\ufeff" + cols.map(function (c) { return q(c[1]); }).join(",") + "\n" +
+      rows.map(function (r) { return cols.map(function (c) { return q(r[c[0]]); }).join(","); }).join("\n");
+    var a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 0);
+  }
+
+  /* «Descargar todo» (2026-12-03): UN CSV con todas las filas de SQLs, Intro calls, Lead Quality
+     y Not ICP, con el Desde/Hasta del panel visible (Not ICP no tiene fecha: va completo). Los
+     paneles por equipo no se repiten: el backend filtra el equipo sólo por Scheduled By
+     (panels.TEAMS), así que sus filas dan el mapa email → equipo para la columna «Equipo». */
+  var EXPORT_METRICS = [
+    { key: "sqls_by_bdr", label: "SQL", dateLabel: "SQL Date" },
+    { key: "intro_calls", label: "Intro call", dateLabel: "Date of Meeting Scheduled" },
+    { key: "lead_quality", label: "Lead Quality", dateLabel: "Meeting Date & Time" }
+  ];
+  var EXPORT_TEAMS = [["vinttikids", "VinttiKids"], ["nextgen", "NextGen"]];
+  var EXPORT_COLS = [["metric", "Métrica"], ["team", "Equipo"], ["contact_name", "Contacto"], ["email", "Email"],
+    ["company_name", "Empresa"], ["domain", "Dominio"], ["deal_name", "Negocio"], ["stage_label", "Etapa"],
+    ["lead_life", "Lead Life"], ["date", "Fecha"], ["date_kind", "Qué fecha es"], ["rebooked_to", "Reagendó para"],
+    ["meeting_datetime", "Meeting Date & Time"], ["reason", "Motivo (MQL Lost Reason / Not ICP Reason)"],
+    ["lead_source", "Lead Source"], ["status", "Prospecting Status"], ["week", "Semana"],
+    ["scheduled_by_name", "Scheduled By"], ["scheduled_by", "Scheduled By (email)"],
+    ["owner_name", "Prospecting Owner"], ["owner", "Prospecting Owner (email)"],
+    ["contact_id", "Contact ID"], ["company_id", "Company ID"], ["deal_id", "Deal ID"]];
+  var exporting = false;
+  function exportAll(btn) {
+    if (exporting) return;
+    var cur = PANELS[current];
+    var today = P().todayIso();
+    var rg = (cur && cur.inst && cur.inst.range) ? cur.inst.range() : { from: today.slice(0, 4) + "-01-01", to: today };
+    var qs = "?from=" + encodeURIComponent(rg.from) + "&to=" + encodeURIComponent(rg.to);
+    var get = function (key) { return P().api("/prospecting/panels/" + key + qs).then(function (r) { return r.rows || []; }); };
+    var jobs = [];
+    EXPORT_METRICS.forEach(function (m) {
+      jobs.push(get(m.key));
+      EXPORT_TEAMS.forEach(function (t) { jobs.push(get(m.key + "_" + t[0])); });
+    });
+    jobs.push(get("not_icp_reason"));
+    exporting = true;
+    var label = btn.innerHTML;
+    btn.disabled = true;
+    btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Armando el CSV…';
+    var done = function () { exporting = false; btn.disabled = false; btn.innerHTML = label; };
+    Promise.all(jobs).then(function (res) {
+      var teamOf = {};
+      var out = [];
+      EXPORT_METRICS.forEach(function (m, i) {
+        var base = i * (EXPORT_TEAMS.length + 1);
+        EXPORT_TEAMS.forEach(function (t, j) {
+          res[base + 1 + j].forEach(function (r) { if (r.scheduled_by) teamOf[r.scheduled_by] = t[1]; });
+        });
+      });
+      EXPORT_METRICS.forEach(function (m, i) {
+        res[i * (EXPORT_TEAMS.length + 1)].forEach(function (r) {
+          out.push(Object.assign({}, r, { metric: m.label, date_kind: m.dateLabel, team: teamOf[r.scheduled_by] || "" }));
+        });
+      });
+      res[res.length - 1].forEach(function (r) {
+        out.push(Object.assign({}, r, { metric: "Not ICP", company_name: r.name,
+          team: (r.owner && teamOf[r.owner]) || "" }));
+      });
+      downloadCsv("paneles_" + rg.from + "_a_" + rg.to + ".csv", EXPORT_COLS, out);
+      done();
+      P().toast('<i class="fa-solid fa-file-csv"></i> CSV de Paneles: ' + out.length.toLocaleString() + " filas (" + esc(rg.from) + " → " + esc(rg.to) + ").");
+    }).catch(function (err) {
+      done();
+      P().toast('<span class="pr-toast__warn">No se pudo armar el CSV: ' + esc(err.message) + "</span>");
+    });
+  }
+
   function exportCsv() {
     var m = drawerM || METRICS.sql;
     var cols = m.kind === "bdr"
@@ -382,16 +463,7 @@
       .concat(m.showSource ? [["lead_source", "Lead Source (empresa)"]] : [])
       .concat([["date", m.dateLabel], ["rebooked_to", "Reagendó para"], ["meeting_datetime", "Meeting Date & Time"],
         ["scheduled_by_name", "Scheduled By"], ["scheduled_by", "Scheduled By (email)"]]);
-    var q = function (v) { v = v == null ? "" : String(v); return /[",\n;]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
-    var val = function (r, k) { return r[k]; };
-    var csv = "﻿" + cols.map(function (c) { return q(c[1]); }).join(",") + "\n" +
-      drawerRows.map(function (r) { return cols.map(function (c) { return q(val(r, c[0])); }).join(","); }).join("\n");
-    var a = document.createElement("a");
-    a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
-    a.download = (drawerTitle || "detalle").replace(/[^\w\- ]+/g, "").trim().replace(/\s+/g, "_") + ".csv";
-    document.body.appendChild(a);
-    a.click();
-    setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 0);
+    downloadCsv((drawerTitle || "detalle").replace(/[^\w\- ]+/g, "").trim().replace(/\s+/g, "_") + ".csv", cols, drawerRows);
   }
 
   /* «Altas y bajas»: la tabla de inicio / fin de cada BDR, editable (sólo staff; el server
@@ -706,7 +778,7 @@
     });
 
     load();
-    return { reload: load, freq: function () { return st.freq; } };
+    return { reload: load, freq: function () { return st.freq; }, range: function () { return { from: st.from, to: st.to }; } };
   }
 
   /* =================================================================

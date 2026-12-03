@@ -458,6 +458,13 @@ Código en `backend/prospecting/` (`constants.py`, `store.py`, `workflows.py`) +
   equipo (= «Lead Quality - VinttiKids/NextGen» de HubSpot, todos los motivos); «Lead
   Quality x BDR» (+ VinttiKids / NextGen) desglosa por persona con un desplegable de motivo que
   arranca en Timing. Dos paneles leen el mismo endpoint: el DOM y las preferencias van por `uid`.
+  **«Descargar todo» (2026-12-03)**: botón en la barra ‹ › (`exportAll()` de `prospecting-panels.js`).
+  Un CSV con las filas de `sqls_by_bdr`, `intro_calls`, `lead_quality` y `not_icp_reason`, con
+  columnas «Métrica» y «Equipo». Usa el Desde/Hasta del panel visible (`inst.range()`; si no
+  tiene, va de 1-ene a hoy), y Not ICP sale completo. Los endpoints de equipo no se repiten como
+  filas: sólo arman el mapa `scheduled_by` → equipo, porque el backend filtra el equipo sólo por
+  Scheduled By (`TEAMS`). Si eso cambia, «Equipo» deja de cuadrar. Not ICP toma el equipo por
+  `owner` con el mismo mapa. Sólo frontend, sin endpoint nuevo.
   **Inicio y fin de cada BDR (2026-11-13)**: tabla `prospect_bdr_tenure` (email, inicio, fin,
   `end_reason` = `left` | `role_change`), autocreada y **sembrada con la tabla «Status of Contract» de
   la owner** (`panels.SEED_TENURE`, `ON CONFLICT DO NOTHING`: lo corregido nunca se pisa). Motivo
