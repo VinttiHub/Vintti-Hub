@@ -4,11 +4,16 @@ Un BDR sube las empresas que prospectó por su cuenta. Como en HubSpot, cada col
 archivo se mapea a una propiedad del Hub: el backend sugiere el mapeo (alias, label de la
 propiedad o palabra clave) y la persona lo corrige o marca «No importar».
 
-Match por dominio contra las empresas reales; por fila (decisión de la owner, 2026-11-25):
+Reglas por fila (decisión de la owner, 2026-11-25):
 
-- sin nombre (y no existe) o sin dominio → error (sin dominio no se sabe si ya existe);
-- dominio repetido en el mismo archivo → se usa la primera fila;
-- en «Registros eliminados» → salteada;
+Match por dominio y, si no hay (o no matchea), por la página de LinkedIn de la empresa
+(store.normalize_linkedin_company). Decisión de la owner, 2026-12-07: ideal los dos, pero
+con uno u otro la fila se detecta.
+
+- sin website y sin LinkedIn → error (sin ninguno no se sabe si ya existe);
+- sin nombre (y no existe) → error;
+- dominio o LinkedIn repetido en el mismo archivo → se usa la primera fila;
+- en «Registros eliminados» (sólo por dominio: esa tabla no guarda LinkedIn) → salteada;
 - no existe → se crea con lo del CSV y el owner;
 - existe sin owner, con un owner inactivo o en Recycled → se le asigna el owner (y la
   semana si viene); el resto sólo rellena vacíos;
@@ -244,20 +249,37 @@ def classify(cur, rows: list[dict], default_owner: str | None, bdrs: list[dict],
         cur.execute("SELECT domain FROM prospect_deleted_records WHERE object = 'company' AND domain = ANY(%s)",
                     (domains,))
         deleted = {r["domain"] for r in cur.fetchall()}
+    li_keys = list({k for k in (store.normalize_linkedin_company(r.get("linkedin_url")) for r in rows) if k})
+    existing_li = {}
+    if li_keys:
+        cur.execute(
+            "SELECT id, name, domain, linkedin_url, prospecting_owner_email, prospecting_status FROM ("
+            "  SELECT *, lower(substring(linkedin_url from '/((?:company|school|showcase)/[^/?#]+)')) AS li_key"
+            "  FROM prospect_companies WHERE NOT is_dummy AND linkedin_url IS NOT NULL"
+            ") c WHERE li_key = ANY(%s) ORDER BY id",
+            (li_keys,),
+        )
+        for r in cur.fetchall():
+            k = store.normalize_linkedin_company(r["linkedin_url"])
+            if k:
+                existing_li.setdefault(k, dict(r))  # la más vieja
 
     seen, out = set(), []
     for i, data in enumerate(rows, start=2):  # fila 1 = encabezados, como en Excel
         name = data.get("name")
         domain = store.normalize_domain(data.get("website"))
+        li = store.normalize_linkedin_company(data.get("linkedin_url"))
         owner, owner_err = resolve_row_owner(data.get(OWNER_KEY), bdrs)
         owner = owner or default_owner
-        item = {"row": i, "name": name or "", "domain": domain or "", "owner": owner or "",
-                "data": data, "action": None, "reason": "", "company_id": None}
-        hit = existing.get(domain) if domain else None
-        if not domain:
-            item.update(action="error", reason="Falta el website / dominio: sin él no se puede saber si ya existe.")
-        elif domain in seen:
+        item = {"row": i, "name": name or "", "domain": domain or "", "linkedin": li or "",
+                "owner": owner or "", "data": data, "action": None, "reason": "", "company_id": None}
+        hit = (existing.get(domain) if domain else None) or (existing_li.get(li) if li else None)
+        if not domain and not li:
+            item.update(action="error", reason="Falta el website y el LinkedIn: sin uno de los dos no se puede saber si ya existe.")
+        elif domain and domain in seen:
             item.update(action="skip", reason="Dominio repetido en el archivo: se usa la primera fila.")
+        elif li and li in seen:
+            item.update(action="skip", reason="LinkedIn repetido en el archivo: se usa la primera fila.")
         elif owner_err:
             item.update(action="error", reason=owner_err)
         elif not owner:
@@ -283,8 +305,7 @@ def classify(cur, rows: list[dict], default_owner: str | None, bdrs: list[dict],
                 item.update(action="assign", reason=f"Ya existe en Recycled (era de {cur_owner}): se reasigna.")
             else:
                 item.update(action="skip", reason=f"Ya existe y es de {cur_owner} ({status or 'sin status'}).")
-        if domain:
-            seen.add(domain)
+        seen.update(x for x in (domain, li) if x)
         out.append(item)
     return out
 

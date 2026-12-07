@@ -656,6 +656,19 @@ def normalize_domain(website: str | None) -> str | None:
     return d or None
 
 
+_LI_COMPANY_RE = re.compile(r"linkedin\.com/((?:company|school|showcase)/[^/?#\s]+)", re.I)
+
+
+def normalize_linkedin_company(url: str | None) -> str | None:
+    """Clave comparable de la página de LinkedIn de una empresa: `company/<slug>` en minúsculas.
+    Ignora esquema, www./es., /about/, ?trk=… Una URL que no es de empresa (/in/…) → None.
+    En SQL: lower(substring(linkedin_url from '/((?:company|school|showcase)/[^/?#]+)'))."""
+    if not url:
+        return None
+    m = _LI_COMPANY_RE.search(str(url).strip())
+    return m.group(1).lower() if m else None
+
+
 def _to_int(v):
     if v is None or v == "":
         return None

@@ -368,9 +368,12 @@ Código en `backend/prospecting/` (`constants.py`, `store.py`, `workflows.py`) +
   (`backend/prospecting/csv_import.py`). **Mapeo de columnas como HubSpot**: al elegir el archivo, el dry devuelve
   `headers`, `mapping` sugerido (alias de `_ALIASES`/`_EXTRA_ALIASES` → label de la propiedad → palabra clave),
   `fields` y un ejemplo por columna; la persona cambia cada columna o la marca «No importar» y se vuelve a revisar
-  mandando `mapping`. Una propiedad va a una sola columna. Sin columna de website no se clasifica nada.
-  Por fila, por **dominio** contra las reales: sin dominio → error; repetido en el archivo → salteada; en «Registros
-  eliminados» → salteada; no existe → se crea (`create_company` + el resto con `update_company` sin validar, como
+  mandando `mapping`. Una propiedad va a una sola columna. Sin columna de website ni de LinkedIn no se clasifica nada.
+  El lector usa el formato CSV estándar (del Sniffer sólo el separador, sobre la fila de títulos): con la muestra
+  cortando un texto multilínea adivinaba `doublequote=False` y partía celdas en filas falsas (2026-12-07).
+  Por fila, contra las reales, por **dominio** y si no, por **LinkedIn de la empresa** (`store.normalize_linkedin_company`
+  → `company/<slug>`; 2026-12-07): sin website y sin LinkedIn → error; dominio o LinkedIn repetido en el archivo →
+  salteada; en «Registros eliminados» (sólo por dominio) → salteada; no existe → se crea (`create_company` + el resto con `update_company` sin validar, como
   Clay; sin nombre → error); existe **sin owner, con owner inactivo (no está en `list_users`) o en Recycled** → se asigna owner (y semana), el resto sólo rellena
   vacíos; existe con owner → salteada («ya es de X»). **Owner**: un BDR importa a su nombre; `can_manage_owner`
   elige el BDR en el desplegable y puede mapear una columna «Prospecting Owner» por fila (ID del Hub, email o

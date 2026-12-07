@@ -544,14 +544,17 @@ def company_import():
         else:
             mapping = csv_import.suggest_mapping(headers, can_owner, raw_rows, bdrs)
         mapped = set(v for v in mapping.values() if v)
-        missing = [lbl for k, lbl in (("website", "website / dominio"), ("name", "nombre de la empresa"))
-                   if k not in mapped]
+        missing = []
+        if "website" not in mapped and "linkedin_url" not in mapped:
+            missing.append("website / dominio o LinkedIn")
+        if "name" not in mapped:
+            missing.append("nombre de la empresa")
         resp = {"dry": dry, "headers": headers, "mapping": mapping,
                 "fields": csv_import.importable_fields(can_owner),
                 "sample": csv_import.sample(headers, raw_rows), "can_owner": can_owner,
                 "missing": missing}
-        if "website" not in mapped:
-            # Sin dominio no se puede clasificar nada: se muestra el paso Columnas y nada más.
+        if "website" not in mapped and "linkedin_url" not in mapped:
+            # Sin dominio ni LinkedIn no se puede clasificar nada: se muestra el paso Columnas y nada más.
             resp.update(summary=None, rows=[])
             return jsonify(resp)
         rows = csv_import.apply_mapping(raw_rows, mapping)

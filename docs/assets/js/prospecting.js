@@ -1906,9 +1906,9 @@
           pill("skip", s.skip, txts.skip) + pill("error", s.error, txts.error) + "</div>" +
         (rowFilter ? '<p class="pr-import__filtered">Mostrando ' + rows.length + txts[rowFilter] +
           ' · <button type="button" class="pr-wf-link" data-im-filter="">Ver todas</button></p>' : "") +
-        (rows.length ? '<div class="pr-import__list"><table class="pr-table pr-import__rows"><thead><tr><th>Fila</th><th>Empresa</th><th>Dominio</th><th>Owner</th><th>Qué pasa</th></tr></thead><tbody>' +
+        (rows.length ? '<div class="pr-import__list"><table class="pr-table pr-import__rows"><thead><tr><th>Fila</th><th>Empresa</th><th>Dominio / LinkedIn</th><th>Owner</th><th>Qué pasa</th></tr></thead><tbody>' +
           rows.map(function (x) {
-            return '<tr class="is-' + x.action + '"><td>' + x.row + "</td><td>" + esc(x.name) + "</td><td>" + esc(x.domain) +
+            return '<tr class="is-' + x.action + '"><td>' + x.row + "</td><td>" + esc(x.name) + "</td><td>" + esc(x.domain || x.linkedin || "") +
               "</td><td>" + esc(ownerName(x.owner) || "—") + '</td><td><b>' + IMPORT_LABELS[x.action] + "</b> · " + esc(x.reason) + "</td></tr>";
           }).join("") + "</tbody></table></div>" : "");
       q("prImResult").hidden = false;
