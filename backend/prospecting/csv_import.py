@@ -77,11 +77,16 @@ def read_csv(text: str) -> tuple[list[str], list[dict]]:
     text = (text or "").lstrip("﻿")
     if not text.strip():
         raise ValueError("El archivo está vacío.")
+    # Del Sniffer sólo se usa el separador, mirando la fila de encabezados. Con una muestra
+    # que corta un texto de varias líneas (Description de Google Sheets) adivinaba
+    # doublequote=False: las comillas dobles `""` de adentro del texto partían la celda y
+    # cada línea quedaba como una empresa nueva («• Agile Methodology…» sin website).
+    first_line = text.split("\n", 1)[0]
     try:
-        dialect = csv.Sniffer().sniff(text[:4096], delimiters=",;\t")
+        delimiter = csv.Sniffer().sniff(first_line, delimiters=",;\t").delimiter
     except csv.Error:
-        dialect = csv.excel
-    reader = csv.DictReader(io.StringIO(text), dialect=dialect)
+        delimiter = ","
+    reader = csv.DictReader(io.StringIO(text), dialect=csv.excel, delimiter=delimiter)
     headers = [h for h in (reader.fieldnames or []) if h is not None]
     if not headers:
         raise ValueError("El archivo no tiene encabezados.")
