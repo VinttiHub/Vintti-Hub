@@ -57,6 +57,23 @@ INTERNAL_DOMAIN = "@vintti.com"
 INTERNAL_SUBDOMAIN = ".vintti.com"
 
 
+def hubspot_moved(seen, key: str, hs_enc, hub_enc) -> bool:
+    """¿El valor de HubSpot cambió desde la última foto del sync (`hubspot_seen`) y el Hub
+    todavía no lo tiene? Entonces el envío Hub → HubSpot NO lo pisa: lo trae el sync en la
+    vuelta siguiente (misma regla que el sync: «HubSpot gana sólo cuando cambia»).
+
+    Sin esto, un cambio hecho en HubSpot antes de que corra el sync se perdía: el envío
+    escribía encima el valor viejo del Hub. Caso real: Joan (contacto 266700283222), Mia lo
+    pasó a DQL en HubSpot el 2026-12-02 11:52 y el envío de las 17:37 lo volvió a MQL (BDRs)
+    porque el sync no había corrido en el medio.
+
+    Los valores llegan ya codificados como los guarda el sync (`_enc` / `_enc_any`). Sin foto
+    para ese campo no se sabe si cambió: no frena (el Hub gana, como antes)."""
+    if not isinstance(seen, dict) or key not in seen:
+        return False
+    return hs_enc != seen[key] and hs_enc != hub_enc
+
+
 def is_internal(email: str) -> bool:
     e = (email or "").strip().lower()
     return e.endswith(INTERNAL_DOMAIN) or e.endswith(INTERNAL_SUBDOMAIN)

@@ -13,6 +13,9 @@ Reglas:
   contactos).
 - Sólo viaja lo que difiere (se lee el negocio de HubSpot y se compara en el idioma del Hub,
   `hubspot_compare._diffs`).
+- **Lo que cambió en HubSpot (campo o etapa) y el sync todavía no trajo no se pisa**
+  (`hubspot_moved` contra `hubspot_seen`): `espera al sync` (2026-12-07). Después de
+  escribir, la foto pasa a ser lo enviado.
 - **Etapa**: sólo hacia adelante. Nunca sale de Closed Won. No reabre un Closed Lost de
   HubSpot (sale en `revisar`; `REOPEN_LOST`). Si cambió de pipeline, tampoco (revisar).
 - **Un solo dueño por campo**: un negocio con oportunidad del hub deja los montos, los datos
@@ -47,10 +50,12 @@ import os
 from collections import Counter
 from datetime import datetime, timedelta, timezone
 
+from psycopg2.extras import Json
+
 from prospecting import hubspot_deals as hs_deals
 from prospecting.deal_fields import CLOSED_LOST, DEAL_FIELDS, STAGE_RANK
 from prospecting.deals import _flatten as flatten_deal
-from prospecting.hubspot_compare import _diffs, _mapped, _norm, is_internal
+from prospecting.hubspot_compare import _diffs, _mapped, _norm, hubspot_moved, is_internal
 from prospecting.hubspot_contacts_push import _hs_message, _is_scope_error, _Owners, to_hubspot
 from utils.hubspot import HubSpotClient, HubSpotError
 
@@ -186,8 +191,10 @@ def _load(cur, deal_id: int | None) -> list[dict]:
     rows = []
     for raw in cur.fetchall():
         push_hash, pushed_at = raw.get("hubspot_push_hash"), raw.get("hubspot_pushed_at")
+        seen = raw.get("hubspot_seen")
         r = flatten_deal(raw)
         r["_push_hash"], r["_pushed_at"] = push_hash, pushed_at
+        r["_seen"] = seen if isinstance(seen, dict) else None
         rows.append(r)
     cur.execute(
         "SELECT dc.deal_id, ct.id AS contact_id, NULLIF(ct.hubspot_contact_id, '') AS hubspot_contact_id, ct.email "
@@ -320,9 +327,12 @@ def push(conn, client: HubSpotClient | None = None, *, dry_run: bool = True, dea
                     assoc_co.update(client.batch_associations("deals", "companies", [hid]))
 
             skip_keys = OPP_OWNED if r.get("opportunity_id") else set()
-            payload, why_not, respected = {}, {}, []
+            payload, why_not, respected, waiting = {}, {}, [], []
+            # Recién atado: la foto (si hay) es de otro momento; manda lo de siempre.
+            seen = r["_seen"] if not adopted else None
             if rec is not None:
                 data = _mapped(mapping, rec)
+                hs_raw, hs_invalid, _ = mapping.map(rec)
                 send = []
                 for d in _diffs(r, data, [k for k in keys if k not in skip_keys], defs):
                     if d["tipo"] == "hub_vacio":
@@ -331,13 +341,25 @@ def push(conn, client: HubSpotClient | None = None, *, dry_run: bool = True, dea
                         respected.append(d["campo"])
                         stats[f"se respeta HubSpot: {d['campo']}"] += 1
                         continue
-                    send.append(d["campo"])
+                    k = d["campo"]
+                    if k in hs_raw and k not in hs_invalid and hubspot_moved(
+                            seen, k, hs_deals._enc(hs_raw[k]), hs_deals._enc(r.get(k))):
+                        stats[f"espera al sync (cambió en HubSpot): {k}"] += 1
+                        waiting.append(k)
+                        continue
+                    send.append(k)
                 p = rec.get("properties") or {}
                 hs_stage = stage_index.get((str(p.get("pipeline") or ""), str(p.get("dealstage") or "")))
                 stage_id, why_stage = decide_stage(r, hs_stage)
+                if stage_id and hs_stage and hubspot_moved(
+                        seen, hs_deals.STAGE_SEEN, f"{hs_stage[0]}:{hs_stage[1]}",
+                        f"{r['pipeline_key']}:{r['stage_key']}"):
+                    stage_id, why_stage = None, "espera al sync: la etapa cambió en HubSpot"
+                    waiting.append("etapa")
             else:
                 send = [k for k in keys if k not in skip_keys and r.get(k) not in (None, "", [])]
                 stage_id, why_stage = r["_hs_stage"], None
+            sent = []
             for k in send:
                 prop = mapping.fields[k][0]
                 val, why = to_hubspot(mapping.meta.get(prop), (defs.get(k) or {}).get("type"), r.get(k), owners)
@@ -346,6 +368,7 @@ def push(conn, client: HubSpotClient | None = None, *, dry_run: bool = True, dea
                     rejected[f"{k}: {why}"] += 1
                 else:
                     payload[prop] = val
+                    sent.append(k)
             if why_stage:
                 stats[f"etapa: {why_stage}"] += 1
             if stage_id:
@@ -377,7 +400,7 @@ def push(conn, client: HubSpotClient | None = None, *, dry_run: bool = True, dea
                 _sample(sample, line, accion=action, hubspot_id=hid or None, propiedades=payload,
                         asociar_contactos=new_ct or None, asociar_empresa=new_co,
                         no_se_mandan=why_not or None, se_respeta_hubspot=respected or None,
-                        etapa_no_se_mueve=why_stage)
+                        etapa_no_se_mueve=why_stage, espera_al_sync=waiting or None)
             if dry_run:
                 continue
 
@@ -426,8 +449,19 @@ def push(conn, client: HubSpotClient | None = None, *, dry_run: bool = True, dea
                 # Un contacto que todavía no estaba en HubSpot deja la huella sin sellar: se
                 # reintenta cuando llegue (y entonces se asocia).
                 done = None if missing_ct else r["_fp"]
-                cur.execute("UPDATE prospect_deals SET hubspot_push_hash = %s, hubspot_pushed_at = NOW() "
-                            "WHERE id = %s", (done, r["id"]))
+                # Algo frenado por «espera al sync» no sella la huella: si no, el negocio no se
+                # vuelve a mirar hasta que cambie en el Hub (el sync puede no cambiar nada si
+                # decide no mover la etapa).
+                if waiting:
+                    done = None
+                # La foto pasa a ser lo que se acaba de escribir (ver hubspot_contacts_push).
+                sent_seen = {k: hs_deals._enc(r.get(k)) for k in sent}
+                if stage_id:
+                    sent_seen[hs_deals.STAGE_SEEN] = f"{r['pipeline_key']}:{r['stage_key']}"
+                cur.execute("UPDATE prospect_deals SET hubspot_push_hash = %s, hubspot_pushed_at = NOW(), "
+                            "hubspot_seen = CASE WHEN %s::jsonb = '{}'::jsonb THEN hubspot_seen "
+                            "ELSE COALESCE(hubspot_seen, '{}'::jsonb) || %s::jsonb END "
+                            "WHERE id = %s", (done, Json(sent_seen), Json(sent_seen), r["id"]))
                 conn.commit()
             except Exception as exc:  # noqa: BLE001
                 conn.rollback()

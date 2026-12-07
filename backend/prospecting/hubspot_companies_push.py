@@ -18,6 +18,9 @@ Reglas:
 - Valores que HubSpot no acepta (opción inexistente, p. ej. Industry de Clay) no se mandan:
   `rechazados`, y el resto de la empresa viaja igual.
 - Sólo viaja lo que difiere: se lee la empresa de HubSpot y se compara en el idioma del Hub.
+- **Lo que cambió en HubSpot y el sync todavía no trajo no se pisa** (`hubspot_moved` contra
+  la foto del sync, `hubspot_seen` o `raw_payload`): `espera al sync` (2026-12-07). Después de
+  escribir, la foto pasa a ser lo enviado.
   Actualiza de a 100 (`batch/update`); si el lote falla, una por una.
 - Empresa sin id: se busca por dominio en HubSpot; libre → se ata; atada a otra empresa del Hub
   → `revisar`; nada → se crea. Sin dominio no se crea (HubSpot deduplica por dominio).
@@ -30,13 +33,14 @@ Lo usan `POST /prospecting/hubspot/companies/push` y `scripts/push_companies_to_
 """
 from __future__ import annotations
 
+import json
 import logging
 import os
 from collections import Counter
 
 from prospecting import hubspot_companies as hs_companies
 from prospecting import store
-from prospecting.hubspot_compare import _diffs
+from prospecting.hubspot_compare import _diffs, hubspot_moved
 from prospecting.hubspot_contacts_push import _hs_message, _is_scope_error, to_hubspot
 from utils.hubspot import HubSpotClient, HubSpotError
 
@@ -118,12 +122,30 @@ class _Ctx:
         self.target.update({k: p for k, p in PROPS.items() if p in self.meta})
         self.target = {c: p for c, p in self.target.items() if self._writable(p)}
         self.keys = [c for c in self.target if c in HUB_WINS or c in FILL_ONLY]
+        # Los campos que compara el sync entrante (la foto `hubspot_seen` es por éstos).
+        self.sync_fields = hs_companies.sync_fields(self.mapping)
         self.props = sorted({p for c in self.keys for p in (self.mapping.get(c) or [self.target[c]])}
                             | {self.owner_prop, "domain", "name"})
 
     def _writable(self, prop: str) -> bool:
         m = self.meta.get(prop) or {}
         return not (m.get("calculated") or (m.get("modificationMetadata") or {}).get("readOnlyValue"))
+
+    def baseline(self, r: dict) -> dict:
+        """La última foto de HubSpot de esta empresa, igual que la arma el sync entrante."""
+        return hs_companies._baseline({"hubspot_seen": r.get("_seen"), "raw_payload": r.get("_raw"),
+                                       "hubspot_company_id": r.get("hubspot_company_id")},
+                                      self.mapping, self.owner, self.sync_fields)
+
+    def moved(self, r: dict, rec: dict) -> list[str]:
+        """Campos que cambiaron en HubSpot desde la foto y el sync todavía no trajo."""
+        base = r.setdefault("_base", self.baseline(r))
+        if not base:
+            return []
+        raw, _ = hs_companies.map_company(rec, self.mapping, self.owner)
+        invalid = raw.get("_invalid") or set()
+        return [k for k in self.sync_fields if k not in invalid
+                and hubspot_moved(base, k, hs_companies._enc(raw.get(k)), hs_companies._enc(r.get(k)))]
 
     def in_hub_language(self, rec: dict) -> dict:
         data, _ = hs_companies.map_company(rec, self.mapping, self.owner)
@@ -150,7 +172,8 @@ class _Ctx:
 # Corrida
 # --------------------------------------------------------------------------- #
 def _load(cur, company_id: int | None, has_col: bool, limit: int) -> list[dict]:
-    cols = ", ".join(["id", "props", "updated_at"] + [c for c in hs_companies.COLS])
+    cols = ", ".join(["id", "props", "updated_at", "hubspot_seen AS _seen", "raw_payload AS _raw"]
+                     + [c for c in hs_companies.COLS])
     where, args = ["NOT is_dummy"], []
     if company_id:
         where.append("id = %s")
@@ -164,7 +187,15 @@ def _load(cur, company_id: int | None, has_col: bool, limit: int) -> list[dict]:
         order = "ORDER BY updated_at DESC"
     cur.execute(f"SELECT {cols} FROM prospect_companies WHERE {' AND '.join(where)} {order} LIMIT %s",
                 args + [int(limit)])
-    return [store.flatten_company(r) for r in cur.fetchall()]
+    out = []
+    for x in cur.fetchall():
+        x = dict(x)
+        seen, raw = x.pop("_seen", None), x.pop("_raw", None)
+        r = store.flatten_company(x)
+        r["_seen"] = seen if isinstance(seen, dict) else None
+        r["_raw"] = raw if isinstance(raw, dict) else None
+        out.append(r)
+    return out
 
 
 def push(conn, client: HubSpotClient | None = None, *, dry_run: bool = True, company_id: int | None = None,
@@ -212,11 +243,13 @@ def push(conn, client: HubSpotClient | None = None, *, dry_run: bool = True, com
                 stats["revisar: id de HubSpot inexistente"] += 1
                 _sample(sample, line, accion="revisar", motivo="el id de HubSpot ya no existe (borrada o fusionada)")
                 continue
-            payload, why_not = _payload(ctx, r, ctx.in_hub_language(rec), stats, rejected, respected)
+            payload, why_not = _payload(ctx, r, ctx.in_hub_language(rec), stats, rejected, respected,
+                                        ctx.moved(r, rec))
             if payload:
                 stats["actualizar"] += 1
                 updates.append((r, hid, payload))
-                _sample(sample, line, accion="actualizar", hubspot_id=hid, propiedades=payload, no_se_mandan=why_not)
+                _sample(sample, line, accion="actualizar", hubspot_id=hid, propiedades=payload, no_se_mandan=why_not,
+                        espera_al_sync=r["_waiting"])
             else:
                 stats["sin_cambios"] += 1
                 stamps.append(r)
@@ -237,9 +270,24 @@ def push(conn, client: HubSpotClient | None = None, *, dry_run: bool = True, com
                 stamps.append(r)
             if stamps:
                 from psycopg2.extras import execute_values
+                # Con algo «en espera al sync» no se sella: la vuelta siguiente la vuelve a mirar.
                 execute_values(cur, "UPDATE prospect_companies p SET hubspot_pushed_at = v.at FROM (VALUES %s) "
-                               "AS v(id, at) WHERE p.id = v.id", [(r["id"], r["updated_at"]) for r in stamps],
+                               "AS v(id, at) WHERE p.id = v.id",
+                               [(r["id"], r["updated_at"]) for r in stamps if not r.get("_waiting")],
                                page_size=1000)
+                # La foto pasa a ser lo que se acaba de escribir (ver hubspot_contacts_push). Sin
+                # foto guardada se parte de la misma base que usaría el sync (raw_payload), para
+                # no perder la comparación de los demás campos.
+                seen_rows = []
+                for r in stamps:
+                    sent = [k for k in r.get("_sent") or () if k in ctx.sync_fields]
+                    if sent:
+                        new_seen = dict(r["_seen"] if r.get("_seen") is not None else r.get("_base") or ctx.baseline(r))
+                        new_seen.update({k: hs_companies._enc(r.get(k)) for k in sent})
+                        seen_rows.append((r["id"], json.dumps(new_seen)))
+                if seen_rows:
+                    execute_values(cur, "UPDATE prospect_companies p SET hubspot_seen = v.seen::jsonb FROM (VALUES %s) "
+                                   "AS v(id, seen) WHERE p.id = v.id", seen_rows, page_size=1000)
             conn.commit()
     except Exception as exc:  # noqa: BLE001
         conn.rollback()
@@ -265,8 +313,10 @@ def push(conn, client: HubSpotClient | None = None, *, dry_run: bool = True, com
     }
 
 
-def _payload(ctx: _Ctx, r: dict, hs: dict | None, stats, rejected, respected) -> tuple[dict, dict]:
+def _payload(ctx: _Ctx, r: dict, hs: dict | None, stats, rejected, respected,
+             moved: list[str] | None = None) -> tuple[dict, dict]:
     defs = {k: {"type": TYPES.get(k)} for k in ctx.keys}
+    r["_sent"], r["_waiting"] = [], []
     if hs is None:
         send = [k for k in ctx.keys if r.get(k) not in (None, "", [])]
     else:
@@ -279,6 +329,11 @@ def _payload(ctx: _Ctx, r: dict, hs: dict | None, stats, rejected, respected) ->
             if d["tipo"] == "distinto" and d["campo"] in FILL_ONLY:
                 respected[d["campo"]] += 1
                 continue
+            if d["campo"] in (moved or ()):
+                # Cambió en HubSpot y el sync todavía no lo trajo: no se pisa (2026-12-07).
+                stats[f"espera al sync (cambió en HubSpot): {d['campo']}"] += 1
+                r["_waiting"].append(d["campo"])
+                continue
             send.append(d["campo"])
     payload, why_not = {}, {}
     for k in send:
@@ -290,6 +345,7 @@ def _payload(ctx: _Ctx, r: dict, hs: dict | None, stats, rejected, respected) ->
             rejected[f"{k}: {why}"[:120]] += 1
         else:
             payload[ctx.target[k]] = val
+            r["_sent"].append(k)
     return payload, why_not
 
 

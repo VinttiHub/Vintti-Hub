@@ -9,6 +9,9 @@ Reglas (decisiones de la owner, 2026-12-01):
   ~1.186 Contact Owners de BDRs que ya no están en el Hub).
 - `CONTACT_FILL_ONLY` (Date of Meeting Scheduled, Meeting Date & Time, Company name) sólo
   rellena: si HubSpot ya tiene valor, se respeta (ver `hubspot_compare.py`).
+- **Lo que cambió en HubSpot y el sync todavía no trajo no se pisa** (`hubspot_moved`, contra
+  la foto `hubspot_seen`): sale en `espera al sync` y lo trae la vuelta siguiente del sync
+  (2026-12-07, caso Joan). Después de escribir, la foto pasa a ser lo enviado.
 - Mismo dato escrito distinto (mayúsculas, http/https, barra final) no es diferencia.
 - Contacto atado a un id que HubSpot ya no tiene y cuyo email tampoco está: **no se recrea**,
   sale como `revisar`.
@@ -38,6 +41,8 @@ import os
 from collections import Counter
 from datetime import date, datetime, timezone
 
+from psycopg2.extras import Json
+
 from prospecting import hubspot_contacts as hs_contacts
 from prospecting import store
 from prospecting.contact_fields import CONTACT_FIELDS_BY_KEY
@@ -52,6 +57,7 @@ from prospecting.hubspot_compare import (
     _diffs,
     _mapped,
     _norm,
+    hubspot_moved,
 )
 from prospecting.rules import parse_datetime
 from utils.hubspot import HubSpotClient, HubSpotError
@@ -220,9 +226,15 @@ def push(conn, client: HubSpotClient | None = None, *, dry_run: bool = True, con
             args += ["%" + INTERNAL_DOMAIN, "%" + INTERNAL_SUBDOMAIN]
             if has_cols:
                 where.append("(hubspot_pushed_at IS NULL OR updated_at > hubspot_pushed_at)")
-        cur.execute(f"SELECT {cols} FROM prospect_contacts WHERE {' AND '.join(where)} "
+        cur.execute(f"SELECT {cols}, hubspot_seen AS _seen FROM prospect_contacts WHERE {' AND '.join(where)} "
                     f"ORDER BY updated_at DESC LIMIT %s", args + [int(limit)])
-        rows = [store._flatten_contact(r) for r in cur.fetchall()]
+        rows = []
+        for x in cur.fetchall():
+            x = dict(x)
+            seen = x.pop("_seen", None)
+            fr = store._flatten_contact(x)
+            fr["_seen"] = seen if isinstance(seen, dict) else None
+            rows.append(fr)
         conn.rollback()  # no dejar la lectura abierta durante las llamadas a HubSpot
         if log:
             log(f"contactos a revisar: {len(rows)}")
@@ -258,8 +270,10 @@ def push(conn, client: HubSpotClient | None = None, *, dry_run: bool = True, con
                 continue
             relink = rec is not None and str(rec["id"]) != hid
 
+            waiting = []
             if rec is not None:
                 data = _mapped(mapping, rec)
+                hs_raw, hs_invalid, _ = mapping.map(rec)
                 send_keys = []
                 for d in _diffs(r, data, keys, CONTACT_FIELDS_BY_KEY):
                     if d["tipo"] == "hub_vacio":
@@ -267,10 +281,16 @@ def push(conn, client: HubSpotClient | None = None, *, dry_run: bool = True, con
                     if d["tipo"] == "distinto" and d["campo"] in CONTACT_FILL_ONLY:
                         stats[f"se respeta HubSpot: {d['campo']}"] += 1
                         continue
-                    send_keys.append(d["campo"])
+                    k = d["campo"]
+                    if k in hs_raw and k not in hs_invalid and hubspot_moved(
+                            r["_seen"], k, hs_contacts._enc_any(hs_raw[k]), hs_contacts._enc_any(r.get(k))):
+                        stats[f"espera al sync (cambió en HubSpot): {k}"] += 1
+                        waiting.append(k)
+                        continue
+                    send_keys.append(k)
             else:
                 send_keys = [k for k in keys if r.get(k) not in (None, "", [])]
-            payload, why_not = {}, {}
+            payload, why_not, sent = {}, {}, []
             for k in send_keys:
                 prop = mapping.fields[k][0]
                 val, why = to_hubspot(mapping.meta.get(prop), (CONTACT_FIELDS_BY_KEY.get(k) or {}).get("type"),
@@ -280,6 +300,7 @@ def push(conn, client: HubSpotClient | None = None, *, dry_run: bool = True, con
                     rejected[f"{k}: {why}"] += 1
                 else:
                     payload[prop] = val
+                    sent.append(k)
 
             action = "crear" if rec is None else ("actualizar" if payload else "sin_cambios")
             if relink:
@@ -288,10 +309,11 @@ def push(conn, client: HubSpotClient | None = None, *, dry_run: bool = True, con
             if len(sample) < SAMPLE_MAX and action != "sin_cambios":
                 sample.append({"contacto": r["id"], "email": r.get("email"), "accion": action,
                                "hubspot_id": rec["id"] if rec else None, "propiedades": payload,
-                               "no_se_mandan": why_not or None})
+                               "no_se_mandan": why_not or None, "espera_al_sync": waiting or None})
             if dry_run:
                 continue
 
+            sent_seen = {k: hs_contacts._enc_any(r.get(k)) for k in sent}
             try:
                 new_id = str(rec["id"]) if rec else None
                 if rec is None:
@@ -314,10 +336,16 @@ def push(conn, client: HubSpotClient | None = None, *, dry_run: bool = True, con
                 stats["error"] += 1
                 errors.append({"contacto": r["id"], "error": str(exc)[:300]})
                 continue
+            # La foto pasa a ser lo que se acaba de escribir: si no, la vuelta siguiente vería
+            # su propio envío como «cambió en HubSpot» y frenaría (o el sync lo revertiría si
+            # el Hub volvió a cambiar en el medio).
             cur.execute(
                 "UPDATE prospect_contacts SET hubspot_contact_id = %s, hubspot_push_hash = %s, "
-                "hubspot_pushed_at = NOW() WHERE id = %s",
-                (new_id, _fingerprint(r), r["id"]),
+                # Con algo «en espera al sync» no se sella: la vuelta siguiente lo vuelve a mirar.
+                "hubspot_pushed_at = CASE WHEN %s THEN hubspot_pushed_at ELSE NOW() END, "
+                "hubspot_seen = CASE WHEN %s::jsonb = '{}'::jsonb THEN hubspot_seen "
+                "ELSE COALESCE(hubspot_seen, '{}'::jsonb) || %s::jsonb END WHERE id = %s",
+                (new_id, _fingerprint(r), bool(waiting), Json(sent_seen), Json(sent_seen), r["id"]),
             )
             conn.commit()
     except Exception as exc:  # noqa: BLE001

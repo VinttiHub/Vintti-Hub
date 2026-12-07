@@ -640,6 +640,19 @@ aparecía como «HubSpot vacío». Primera corrida (2026-12-01): 8.819 contactos
 Decisiones para el envío (2026-12-01): **un campo vacío en el Hub no borra nada en HubSpot**
 (si no, se perdían 1.186 Contact Owners de BDRs que ya no están en el Hub); Stop no cierra el negocio.
 
+**El envío no pisa lo que cambió en HubSpot y el sync todavía no trajo (2026-12-07).** Los tres
+envíos (contactos, negocios con su etapa, empresas) comparan el valor actual de HubSpot contra la
+foto del sync entrante (`hubspot_seen`; en empresas sin foto, el `raw_payload` vía `_baseline`):
+si difiere de la foto y del Hub, es un cambio de HubSpot pendiente → `espera al sync` en el
+resumen, el registro no se sella y lo trae el sync de la vuelta siguiente. Helper único:
+`hubspot_compare.hubspot_moved()`. Después de escribir, el envío **actualiza la foto con lo
+enviado**: si no, la vuelta siguiente vería su propio envío como «cambió en HubSpot», y el sync
+revertía al Hub si este volvía a cambiar antes de que el sync pasara.
+Origen: Joan (contacto 266700283222). Mia lo pasó a DQL en HubSpot el 2-dic 11:52 (AR), el sync
+no corrió (los crons de GitHub iban con 8-20 h de atraso) y el envío de las 17:37 lo devolvió a
+MQL (BDRs). El orden sync → envío de `hub-cron-chain.yml` lo hace raro, pero no imposible (sync
+que falla o 409, edición entre el sync y el envío).
+
 ### Envío de contactos Hub → HubSpot (`prospecting/hubspot_contacts_push.py`)
 `POST /prospecting/hubspot/contacts/push` (`X-Audit-Token` o admin; `?dry=1`, `?contact_id=`,
 `?limit=`) y `scripts/push_contacts_to_hubspot.py`. Workflow `hubspot-contacts-push.yml`,
