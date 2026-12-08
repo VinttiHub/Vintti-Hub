@@ -557,7 +557,9 @@ def _rebooked_intros(cur, intros: list) -> list:
     vieja desaparece de su semana; la planilla de la owner (una foto por semana) ya la había
     contado. Cada fecha anterior que seguía vigente al cerrar su semana (domingo 23:59 AR) y
     que cae en otra semana que la actual vuelve como una fila más (`rebooked_to` = fecha nueva).
-    Correcciones dentro de la misma semana (12 → 13) no suman nada."""
+    Correcciones dentro de la misma semana (12 → 13) no suman nada. Las reparaciones de datos
+    (`source` 'repair_…', p. ej. `scripts/restore_meeting_scheduled_20261203.py`) no son
+    reagendas: devolver una fecha mala a su valor no vuelve a contar la mala."""
     if not intros:
         return []
     by_id = {r["contact_id"]: r for r in intros}
@@ -567,6 +569,7 @@ def _rebooked_intros(cur, intros: list) -> list:
           FROM prospect_company_events
          WHERE field = 'date_of_meeting_scheduled' AND contact_id = ANY(%s)
            AND NULLIF(old_value, '') IS NOT NULL
+           AND source NOT LIKE 'repair_%%'
          ORDER BY contact_id, at
         """,
         (list(by_id),),

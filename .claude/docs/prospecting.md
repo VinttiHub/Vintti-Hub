@@ -461,7 +461,11 @@ Código en `backend/prospecting/` (`constants.py`, `store.py`, `workflows.py`) +
   fuera de `EXCLUDED_SCHEDULERS`, fuera de Internal Team, Meeting Date & Time conocido, Date of
   Meeting Scheduled conocido. Ene–oct 2026 = 17/26/28/35/45/26/30/26/36/54, igual que HubSpot (el
   contacto 4230 tenía la fecha vieja: en HubSpot cambió y la importación no la aplicó; corregido a mano
-  el 2026-11-07). En
+  el 2026-11-07). **Incidente 2026-12-03**: ~28 contactos con reuniones de ene–may 2026 (BDRs que ya
+  no están) quedaron con Date of Meeting Scheduled = 2/3 dic y aparecieron en la semana del 30/11.
+  Arreglo: `scripts/restore_meeting_scheduled_20261203.py` (valor anterior del historial, blinda
+  workflows) y después `scripts/clear_hubspot_dms_20261203.py` (HubSpot). Sus eventos llevan
+  `source='repair_…'`, que `_rebooked_intros()` ignora. Ver `historical-decisions.md`. En
   el front es el mismo panel (`CountByBdr`) con `METRICS.sql` / `METRICS.intro`; las filas traen
   `date` (la dimensión). `people_order` une SQLs e intro calls (sin los excluidos): 28 personas, 32
   colores en `PALETTE`.

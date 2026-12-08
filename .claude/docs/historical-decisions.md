@@ -87,3 +87,20 @@ Efecto de cambios posteriores: buyouts neteados (2026-10-05) → sep-2026 NRR ·
 (ene-2026 netea $18,1K, lote de 6 buyouts). NRR · AM sobre MRR (2026-10-26) → sep-2026 91,9 % → 92,4 %
 (base $220,8K → $65,3K; global GMRR 93,2 %, MRR 93,7 %). end_date + upsell que se va (2026-11-02, caso
 Diana Ortiz) → oct-2026 NRR · AM 104,44 % → 100,32 %.
+
+## Intro calls viejas en la semana del 30/11 (2026-12-03)
+
+El 2–3 dic, ~28 contactos con reuniones de ene–may 2026, de BDRs que ya no están, quedaron con
+«Date of Meeting Scheduled» = 2/3 dic. El panel Intro Calls agrupa por esa fecha
+(`panels.intro_calls()`), así que salieron como intro calls de esa semana. **Causa (confirmada
+2026-12-08)**: el sync HubSpot → Hub bajó Lead Life de «SQL (AE)» a «MQL (AE)» en contactos viejos
+(cambio real en HubSpot) y eso disparó el **workflow #21**, que pone «Date of Meeting Scheduled» =
+hoy. Pisó fechas reales (p. ej. 2026-08-14, 2026-05-06): casi ninguno estaba vacío. Unos pocos
+llegaron con la fecha del día directo desde HubSpot (`hubspot_sync`).
+Arreglo: `scripts/restore_meeting_scheduled_20261203.py` (vuelve al valor anterior; decisión de la
+owner) → `scripts/clear_hubspot_dms_20261203.py` (el envío Hub → HubSpot rellena ese campo si HubSpot
+lo tiene vacío, así que la fecha mala pudo haber viajado). Aplicados el 2026-12-08: 23 contactos en el Hub, 6 en
+HubSpot (los otros 17 ya estaban bien allá). El #21 era «Lead Life es MQL (AE) → Date of Meeting
+Scheduled = hoy» (por condiciones, sin reinscripción): todo contacto importado ya en SQL que el sync
+bajaba a MQL (AE) entraba por primera vez y se pisaba. Regla: el #21 lleva además «Date of Meeting
+Scheduled es desconocido» (sólo rellena; agregar una condición con Y no inscribe a nadie nuevo).
