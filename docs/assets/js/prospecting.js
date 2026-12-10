@@ -1226,7 +1226,9 @@
   function ctViewObj() { return CT_VIEWS.filter(function (v) { return v.id === ctView; })[0] || null; }
   function ctCatalog() {
     return [{ key: "name", label: "Name", group: "Contacto", fixed: true },
-            { key: "hub_company", label: "Empresa (en el Hub)", group: "Contacto" }]
+            { key: "hub_company", label: "Empresa (en el Hub)", group: "Contacto" },
+            // Fecha de creación: la pone el Hub al crear (o la de HubSpot si es más vieja). Sólo lectura.
+            { key: "created_at", label: "Fecha de creación", group: "Contacto", type: "date" }]
       .concat((((OPTS.objects || {}).contact || {}).fields || []).filter(function (f) { return !f.hidden; }).map(function (f) {
         return { key: f.key, label: f.label, group: f.group || "Otros", type: f.type, options: f.options };
       }));
@@ -1594,7 +1596,7 @@
       return '<tr data-ct="' + c.id + '" data-co="' + (c.company_id || "") + '"' + (ctSelected[c.id] ? ' class="is-selected"' : "") + ">" +
         '<td class="pr-selcol"><label class="pr-check pr-check--bare"><input type="checkbox" data-ct-sel="' + c.id + '"' + (ctSelected[c.id] ? " checked" : "") + "></label></td>" +
         cols.map(function (k) {
-          var editable = k !== "name" && k !== "hub_company";
+          var editable = k !== "name" && k !== "hub_company" && k !== "created_at";
           return "<td" + (editable ? ' class="pr-cell-edit" data-ct-edit="' + k + '" title="Click para editar"' : "") + ">" + ctCell(k, c) + "</td>";
         }).join("") + "</tr>";
     }).join("") : '<tr><td class="pr-empty" colspan="' + span + '">No contacts match these filters.</td></tr>';

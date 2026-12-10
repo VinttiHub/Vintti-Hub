@@ -1138,6 +1138,8 @@ def order_sql(obj: str, sort) -> str:
         expr = text("CONCAT_WS(' ', ct.first_name, ct.last_name)")
     elif key == "hub_company":
         expr = text("c.name")
+    elif key == "created_at" and obj == "contact":
+        expr = "ct.created_at"
     else:
         field = (FIELDS_BY_KEY if obj == "company" else CONTACT_FIELDS_BY_KEY)[key]
         ty, e = field["type"], _sort_value(obj, field)
@@ -2453,6 +2455,7 @@ _EXPORT_EXTRA = {
                 {"key": "id", "label": "Id (Hub)", "type": "number"}],
     # `company_name` ya es una propiedad del contacto (lo que dijo él): la del Hub va aparte.
     "contact": [{"key": "hub_company", "label": "Empresa (en el Hub)", "type": "text"},
+                {"key": "created_at", "label": "Fecha de creación", "type": "date"},
                 {"key": "id", "label": "Id (Hub)", "type": "number"}],
 }
 

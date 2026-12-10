@@ -434,8 +434,9 @@ def import_batch(cur, items: list[dict], apply: bool, stats: Counter, sample: li
                  if v is not None and k != "email" and before.get(k) in (None, "", [])}
         cur.execute(
             "UPDATE prospect_contacts SET hubspot_contact_id = COALESCE(hubspot_contact_id, %s), "
-            "hubspot_seen = COALESCE(hubspot_seen, %s), raw_payload = COALESCE(raw_payload, %s) WHERE id = %s",
-            (it["hs_id"], Json(it["seen"]), Json(it["raw"]), ex["id"]),
+            "hubspot_seen = COALESCE(hubspot_seen, %s), raw_payload = COALESCE(raw_payload, %s), "
+            "created_at = LEAST(created_at, COALESCE(%s, created_at)) WHERE id = %s",
+            (it["hs_id"], Json(it["seen"]), Json(it["raw"]), it.get("created_at"), ex["id"]),
         )
         touched = False
         if patch:
@@ -481,8 +482,10 @@ def _sync_one(cur, it: dict, dry_run: bool) -> tuple[str, dict | None, list]:
             return "created", None, [{"field": k, "old": None, "new": v} for k, v in data.items()]
         created = store.create_contact(cur, it["company_id"], data, None, source=SYNC_SOURCE)
         cur.execute(
-            "UPDATE prospect_contacts SET hubspot_contact_id = %s, hubspot_seen = %s, raw_payload = %s WHERE id = %s",
-            (it["hs_id"], Json(it["seen"]), Json(it["raw"]), created["id"]),
+            # Fecha de creación = la de HubSpot (createdate), no la hora del sync.
+            "UPDATE prospect_contacts SET hubspot_contact_id = %s, hubspot_seen = %s, raw_payload = %s, "
+            "created_at = COALESCE(%s, created_at) WHERE id = %s",
+            (it["hs_id"], Json(it["seen"]), Json(it["raw"]), it.get("created_at"), created["id"]),
         )
         _resolve_waiting(cur, it, created["id"], it["company_id"])
         return "created", created, created.pop("_changes")
@@ -508,8 +511,10 @@ def _sync_one(cur, it: dict, dry_run: bool) -> tuple[str, dict | None, list]:
         return ("updated" if out else "same"), ex, out
     cur.execute(
         "UPDATE prospect_contacts SET hubspot_contact_id = COALESCE(hubspot_contact_id, %s), "
-        "hubspot_seen = %s, raw_payload = %s WHERE id = %s",
-        (it["hs_id"], Json(new_seen), Json(it["raw"]), ex["id"]),
+        "hubspot_seen = %s, raw_payload = %s, "
+        # Ya existía en el Hub: queda la fecha de creación más antigua de las dos.
+        "created_at = LEAST(created_at, COALESCE(%s, created_at)) WHERE id = %s",
+        (it["hs_id"], Json(new_seen), Json(it["raw"]), it.get("created_at"), ex["id"]),
     )
     changes = []
     if gains_company:

@@ -224,13 +224,13 @@
       '<input type="search" class="pr-filter__input" id="pcPropQ" placeholder="Buscar propiedad…" autocomplete="off">' +
       '<button type="button" class="pc-propsearch__clear" id="pcPropClear" hidden aria-label="Limpiar">&times;</button></div>' +
       '<p class="pr-note" id="pcPropNone" hidden>Ninguna propiedad coincide.</p>';
-    (schema().groups || []).forEach(function (g) {
+    (schema().groups || []).forEach(function (g, gi) {
       var fs = fieldsOf(g);
       if (!fs.length) return;
       var hasReq = fs.some(function (f) { return req.indexOf(f.key) !== -1; });
       var openIt = OPEN_GROUPS.indexOf(g) !== -1 || hasReq;
       body += '<details class="pc-group"' + (openIt ? " open" : "") + "><summary><span>" + esc(g) + '</span><span class="pc-group__count"></span></summary>' +
-        '<div class="pc-grid">' + fs.map(function (f) {
+        '<div class="pc-grid">' + (gi === 0 && !isNew ? createdField(c, g) : "") + fs.map(function (f) {
           if (f.key === "company_name") return companyNameField(f, g, coInField);
           var isReq = req.indexOf(f.key) !== -1;
           var wide = f.type === "longtext" || f.type === "multi";
@@ -556,6 +556,13 @@
       '<a class="pr-btn" id="pcCoOpen" target="_blank" rel="noopener"' + (pcCompany.id ? ' href="prospecting-company.html?id=' + pcCompany.id + '"' : " hidden") + '><i class="fa-solid fa-arrow-up-right-from-square"></i></a>' +
       '<button type="button" class="pr-btn" id="pcCoClear"' + (pcCompany.id ? "" : " hidden") + ">Quitar</button></div>" +
       '<p class="pr-note pc-company__hint" id="pcCoHint"></p>';
+  }
+  /* «Fecha de creación» (2026-12-10): sólo lectura, sin data-k (save() y el «n de m» la ignoran).
+     Es prospect_contacts.created_at: la del alta en el Hub, o la de HubSpot si es más vieja. */
+  function createdField(c, g) {
+    var search = ' data-search="' + esc(propNorm(["Fecha de creación", "created_at", "create date createdate creado", g].join(" "))) + '"';
+    return '<div class="pc-field"' + search + '><span class="pr-filter__label">Fecha de creación</span>' +
+      '<input type="text" class="pr-filter__input" value="' + esc(c.created_at ? fmtLocal(c.created_at) : "—") + '" disabled></div>';
   }
   /* «Company name» en el panel: sin empresa es el buscador (asociar o crear); con empresa, sólo
      lectura con la del Hub (se cambia arriba). Ninguno lleva data-k: save() no lo manda como propiedad. */

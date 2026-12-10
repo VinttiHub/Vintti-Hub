@@ -34,7 +34,7 @@ EXTRA_COLUMNS = {"contacts_count"}
 FILTER_KEYS = ("owner", "week", "status", "start_from", "start_to", "q", "contact_incomplete", "dummy")
 # Vistas de contactos: `name` (nombre + apellido, abre la ficha) y `hub_company` (la empresa
 # del Hub; `company_name` ya es una propiedad del contacto) son columnas de la tabla, no campos.
-CONTACT_EXTRA_COLUMNS = {"name", "hub_company"}
+CONTACT_EXTRA_COLUMNS = {"name", "hub_company", "created_at"}
 # `company` = any / none (con / sin empresa): faltaba y se perdía al guardar (2026-11-06).
 CONTACT_FILTER_KEYS = ("q", "lead_life", "owner", "company", "dummy")
 OBJECTS = ("company", "contact")
@@ -78,7 +78,7 @@ def ensure_schema(cur) -> None:
 # antiguo→reciente según el tipo; `list_asc` / `list_desc` = el orden de las opciones de una
 # lista (Size 1-10 → 10001+, Status en el orden del pipeline).
 SORT_MODES = ("asc", "desc", "list_asc", "list_desc")
-SORT_EXTRA = {"company": {"contacts_count"}, "contact": {"name", "hub_company"}}
+SORT_EXTRA = {"company": {"contacts_count"}, "contact": {"name", "hub_company", "created_at"}}
 
 
 def parse_sort(raw, obj: str = "company") -> tuple[str, str] | None:
