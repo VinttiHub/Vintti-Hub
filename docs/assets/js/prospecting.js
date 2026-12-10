@@ -503,33 +503,39 @@
 
   /* Máximo por vez de Editar / Eliminar en masa (= BULK_MAX de prospecting_routes.py). */
   var BULK_MAX = 1000;
+  /* «Las primeras [N]» llega hasta lo que admite exportar (= EXPORT_MAX); cada acción tiene su
+     máximo (= los `limit` de _bulk_target_ids) y el menú «Acciones» deshabilita la que no da. */
+  var SELECT_MAX = 20000, SEGMENT_MAX = 20000;
+  var ACTION_MAX = { edit: BULK_MAX, "delete": BULK_MAX, segment: SEGMENT_MAX, "export": SELECT_MAX };
   /* Lo que viaja al backend: los tildados, todos los del filtro, o los primeros N del
-     filtro (`limit`, ordenados por id en _bulk_target_ids). */
+     filtro (`limit`) en el orden que tenía la tabla al elegirlos (`limit_sort`, 2026-12-10:
+     antes eran los N de id más bajo, no los de arriba). */
   function selTarget(all, ids) {
     if (!all) return { ids: ids };
-    return all.limit ? { filters: all.filters, limit: all.limit } : { filters: all.filters };
+    return all.limit ? { filters: all.filters, limit: all.limit, limit_sort: all.sort || "" } : { filters: all.filters };
   }
-  /* Lee el número de «las primeras [N]» de la barra: entre 1 y min(total, BULK_MAX). */
+  /* Lee el número de «las primeras [N]» de la barra: entre 1 y min(total, SELECT_MAX). */
   function firstN(bar, total) {
     var inp = bar.querySelector("[data-bulk-first-n]");
     var n = Math.floor(Number(inp && inp.value));
     if (!(n >= 1)) return 0;
-    return Math.min(n, total, BULK_MAX);
+    return Math.min(n, total, SELECT_MAX);
   }
   /* Barra: «N seleccionadas · [Seleccionar las N del filtro] · [las primeras N] · Acciones ▾ · Deseleccionar». */
   function selectionHead(n, all, pageAll, total, noun, kind) {
     var allMode = !!all;
     var count = allMode ? (all.limit ? all.total.toLocaleString() : "Todas las " + total.toLocaleString()) : n;
     var plural = !(n === 1 && !allMode) && !(allMode && all.total === 1);
-    var cap = Math.min(total, BULK_MAX);
+    var cap = Math.min(total, SELECT_MAX);
     return "<strong>" + count + "</strong> " + noun + (plural ? "s" : "") +
       " seleccionada" + (plural ? "s" : "") +
-      (allMode && all.limit ? ' <span class="pr-bulk__hint">(las primeras del filtro)</span>' : "") +
+      (allMode && all.limit ?  ' <span class="pr-bulk__hint">(las primeras de la tabla, en su orden)</span>' : "") +
       (pageAll && !allMode && total > n
         ? '<button type="button" class="pr-wf-link pr-bulk__all" data-bulk-all="1">Seleccionar las ' + total.toLocaleString() + " que coinciden con los filtros</button>" +
-          (total > BULK_MAX ? ' <span class="pr-bulk__hint">(editar o eliminar: máximo ' + BULK_MAX.toLocaleString() + " por vez)</span>" : "") +
+          (total > BULK_MAX ? ' <span class="pr-bulk__hint">(exportar: hasta ' + SELECT_MAX.toLocaleString() +
+            " · segmento: " + SEGMENT_MAX.toLocaleString() + " · editar o eliminar: " + BULK_MAX.toLocaleString() + " por vez)</span>" : "") +
           '<span class="pr-bulk__first">o las primeras ' +
-            '<input type="number" class="pr-filter__input pr-bulk__n" data-bulk-first-n min="1" max="' + cap + '" value="' + cap + '" aria-label="Cuántas seleccionar">' +
+            '<input type="number" class="pr-filter__input pr-bulk__n" data-bulk-first-n min="1" max="' + cap + '" value="' + Math.min(total, BULK_MAX) + '" aria-label="Cuántas seleccionar">' +
             '<button type="button" class="pr-wf-link" data-bulk-first="1">Seleccionar</button></span>' : "") +
       '<button type="button" class="pr-btn pr-btn--primary pr-bulk__actions" data-bulk-actions="' + kind + '" aria-haspopup="menu">' +
         'Acciones <i class="fa-solid fa-chevron-down"></i></button>';
@@ -558,7 +564,11 @@
      edita workflows y con filas tildadas: inscribir trabaja con ids). */
   function bulkActionsMenu(anchor, kind) {
     var all = kind === "company" ? selAll : ctSelAll;
+    var total = kind === "company" ? state.total : ctState.total;
+    var count = all ? (all.limit ? all.total : total) : Object.keys(kind === "company" ? selected : ctSelected).length;
     var item = function (act, icon, label, disabled, note) {
+      var max = ACTION_MAX[act];
+      if (max && count > max) { disabled = true; note = "Máximo " + max.toLocaleString() + " por vez"; }
       return '<button type="button" class="pr-pop__item' + (disabled ? " is-disabled" : "") + '" data-bact="' + act + '" data-kind="' + kind + '"' +
         (disabled ? ' disabled' : "") + '><i class="fa-solid ' + icon + '"></i> ' + label +
         (note ? '<span class="pr-pop__sub">' + note + "</span>" : "") + "</button>";
@@ -1715,7 +1725,7 @@
       if (b.hasAttribute("data-bulk-all")) { ctSelAll = { filters: ctFilters(), total: ctState.total }; renderCtBulk(); }
       if (b.hasAttribute("data-bulk-first")) {
         var cn = firstN($("prCtBulk"), ctState.total);
-        if (cn) { ctSelAll = { filters: ctFilters(), total: cn, limit: cn }; renderCtBulk(); }
+        if (cn) { ctSelAll = { filters: ctFilters(), total: cn, limit: cn, sort: ctSort || "" }; renderCtBulk(); }
       }
       if (b.hasAttribute("data-ct-clear")) {
         ctSelected = {}; ctSelAll = null;
@@ -3055,7 +3065,7 @@
         if (!n) return;
         var ff = currentFilters();
         delete ff.page; delete ff.page_size; delete ff.sort;
-        selAll = { filters: ff, total: n, limit: n };
+        selAll = { filters: ff, total: n, limit: n, sort: state.sort || "" };
         renderBulk();
       }
     });

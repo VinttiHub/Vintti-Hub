@@ -1229,10 +1229,12 @@ def _company_where(f: dict) -> tuple[str, list]:
     return (("WHERE " + " AND ".join(where)) if where else ""), params
 
 
-def company_ids(cur, f: dict) -> list[int]:
-    """Todas las empresas que cumplen los filtros de la tabla, sin paginar."""
+def company_ids(cur, f: dict, sort=None) -> list[int]:
+    """Todas las empresas que cumplen los filtros de la tabla, sin paginar. Con `sort` (aunque
+    sea "") en el orden de la tabla: «las primeras N» son las de arriba; si no, por id."""
     where_sql, params = _company_where(f)
-    cur.execute(f"SELECT id FROM prospect_companies {where_sql} ORDER BY id", params)
+    order = "id" if sort is None else _order_sql(sort)
+    cur.execute(f"SELECT id FROM prospect_companies {where_sql} ORDER BY {order}", params)
     return [r["id"] for r in cur.fetchall()]
 
 
@@ -2441,10 +2443,12 @@ def _contact_where(f: dict) -> tuple[str, list]:
     return (("WHERE " + " AND ".join(where)) if where else ""), params
 
 
-def contact_ids(cur, f: dict) -> list[int]:
-    """Todos los contactos que cumplen los filtros de la pestaña, sin paginar."""
+def contact_ids(cur, f: dict, sort=None) -> list[int]:
+    """Todos los contactos que cumplen los filtros de la pestaña, sin paginar (con `sort`, en el
+    orden de la tabla, como company_ids)."""
     where_sql, params = _contact_where(f)
-    cur.execute(f"SELECT ct.id FROM prospect_contacts ct LEFT JOIN prospect_companies c ON c.id = ct.company_id {where_sql} ORDER BY ct.id", params)
+    order = "ct.id" if sort is None else order_sql("contact", sort)
+    cur.execute(f"SELECT ct.id FROM prospect_contacts ct LEFT JOIN prospect_companies c ON c.id = ct.company_id {where_sql} ORDER BY {order}", params)
     return [r["id"] for r in cur.fetchall()]
 
 

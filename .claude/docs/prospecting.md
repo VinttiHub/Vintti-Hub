@@ -367,11 +367,18 @@ Código en `backend/prospecting/` (`constants.py`, `store.py`, `workflows.py`) +
   edición de a uno); inscribir en workflow sigue siendo de `WORKFLOW_EDITORS`. Empresas: sólo
   `EDITABLE_FIELDS`; contactos: todo el catálogo menos `email` (único). Tope `BULK_MAX` = 1000.
   **«o las primeras [N]» (2026-12-03)**: con la página tildada y el filtro con más registros, la barra
-  ofrece elegir N (hasta `min(total, 1000)`); manda `filters` + `limit` y `_bulk_target_ids()` toma
-  los primeros N por id (el orden de `company_ids()` / `contact_ids()`, no el de la tabla). Sirve
+  ofrece elegir N (hasta `min(total, 20000)`); manda `filters` + `limit` + `limit_sort` y `_bulk_target_ids()` toma
+  **los N de arriba en el orden que tenía la tabla al elegirlos** (`company_ids()` / `contact_ids()`
+  con `sort` → `order_sql()`; hasta 2026-12-10 eran los N de id más bajo, y con la tabla ordenada no
+  coincidían con lo que se veía). Sirve
   para corregir de a tandas: lo editado deja de cumplir el filtro y la siguiente tanda avanza sola.
-  Vale igual para Eliminar, Exportar y «Por segmento». El JS repite el tope en `BULK_MAX` de
-  `prospecting.js`: si cambia uno, cambiar el otro.
+  Vale igual para Eliminar, Exportar y «Por segmento». **Desde 2026-12-10 N llega a 20.000**
+  (pedido de Manuela, para exportar de una): cada acción tiene su máximo — Exportar `EXPORT_MAX`
+  20.000, «Por segmento» `views.SEGMENT_MAX` 20.000 (era 5.000; la lista de vistas manda los ids al navegador, ~120 KB por segmento lleno), Editar/Eliminar `BULK_MAX` 1.000 — y el menú
+  «Acciones» deshabilita la que no da («Máximo N por vez»). `_bulk_target_ids()` **rechaza** (400) un
+  `limit` mayor al de la acción; antes lo recortaba en silencio (8.000 + Editar = tocaba 1.000). El JS
+  repite los topes en `SELECT_MAX` / `SEGMENT_MAX` / `BULK_MAX` de `prospecting.js` (`ACTION_MAX`):
+  si cambia uno, cambiar el otro.
 - **Eliminar (2026-11-06)**: Acciones → «Eliminar» (tildados o todos los del filtro), desde el
   2026-11-09 todos menos los BDRs (`_gate(cur, staff=True)` = admin + `WORKFLOW_EDITORS` +
   `EXTRA_ACCESS_EMAILS`, `can_delete` de `/me`; también el `DELETE /contacts/<id>` del panel).

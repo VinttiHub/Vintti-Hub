@@ -1037,18 +1037,24 @@ def _bulk_target_ids(cur, body: dict, obj: str, limit: int = BULK_MAX):
     if isinstance(body.get("ids"), list):
         ids = sorted({int(x) for x in body["ids"] if str(x).isdigit()})
     elif isinstance(body.get("filters"), dict):
+        # «Las primeras N» = las de arriba de la tabla, en el orden que tenía al elegirlas
+        # (`limit_sort`; "" = el orden por defecto de la tabla). Sin `limit`, por id.
+        sort = None
+        if body.get("limit") is not None:
+            sort = body.get("limit_sort")
+            sort = sort if isinstance(sort, str) else ""
         if obj == "company":
             filters, err = _company_filters(cur, body["filters"])
             if err:
                 return None, err
-            ids = store.company_ids(cur, filters)
+            ids = store.company_ids(cur, filters, sort)
         else:
             filters, err = _contact_filters(cur, body["filters"])
             if err:
                 return None, err
-            ids = store.contact_ids(cur, filters)
-        # «Seleccionar las primeras N»: los primeros N del filtro (por id, como company_ids /
-        # contact_ids), para avanzar de a tandas cuando el filtro supera el máximo por vez.
+            ids = store.contact_ids(cur, filters, sort)
+        # «Seleccionar las primeras N»: para exportar una cantidad justa o avanzar de a tandas
+        # cuando el filtro supera el máximo por vez.
         first = body.get("limit")
         if first is not None:
             try:
@@ -1057,7 +1063,10 @@ def _bulk_target_ids(cur, body: dict, obj: str, limit: int = BULK_MAX):
                 return None, (jsonify({"error": "`limit` tiene que ser un número."}), 400)
             if first < 1:
                 return None, (jsonify({"error": "`limit` tiene que ser mayor a 0."}), 400)
-            ids = ids[:min(first, limit)]
+            if first > limit:
+                # Antes recortaba en silencio: 8.000 seleccionadas + «Editar» tocaba sólo 1.000.
+                return None, (jsonify({"error": f"Pediste {first}: el máximo por vez para esta acción es {limit}."}), 400)
+            ids = ids[:first]
     else:
         return None, (jsonify({"error": "Mandá `ids` o `filters`."}), 400)
     if not ids:
