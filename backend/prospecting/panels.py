@@ -684,6 +684,9 @@ PANELS = {
 # intro_calls / lead_quality, cambiar su regla en `_contact_gaps` / `deal_gaps`.
 # Atribución (decisión de la owner): Scheduled By; si falta, el owner del contacto y si no, el
 # Prospecting Owner de la empresa, SÓLO si es BDR. Sin BDR (inbound de MKT) no se avisa nada.
+# Ese respaldo (sin Scheduled By) corre sólo para OUTBOUND (owner, 2026-12-10): Origin =
+# Outbound o Conversion Channel «Outbound…». Un Website Organic de la empresa de una BDR no se
+# le pide (antes: 56 de 58 avisos eran de MKT y Manuela les cargó Scheduled By por error).
 GAPS_SINCE = date(2026, 1, 1)  # el YTD de los paneles
 GAP_METRICS = {"intro": "Intro call", "sql": "SQL", "lq": "Lead Quality", "association": "Empresa del negocio"}
 _CONTACT_GAP_FIELDS = ("scheduled_by", "meeting_datetime", "date_of_meeting_scheduled", "mql_ae_lost_reason")
@@ -710,6 +713,14 @@ def _is_internal(email) -> bool:
     return any(e.endswith("@" + d) for d in INTERNAL_DOMAINS)
 
 
+def _is_outbound(r: dict) -> bool:
+    """Origin = Outbound, o Conversion Channel Outbound / Outbound - Instagram / TikTok / Facebook
+    (un lead de MKT que convirtió por outbound también cuenta)."""
+    origin = (r.get("origin") or "").strip().lower()
+    conv = (r.get("conversion_channel") or "").strip().lower()
+    return origin == "outbound" or conv.startswith("outbound")
+
+
 def _day(v) -> str | None:
     """'2026-03-04T15:00:00Z' / '2026-03-04' / date -> '2026-03-04'."""
     if not v:
@@ -734,6 +745,8 @@ def _contact_candidates(cur, contact_id: int | None = None) -> list[dict]:
                NULLIF(ct.props->>'meeting_datetime', '') AS meeting_datetime,
                NULLIF(ct.props->>'date_of_meeting_scheduled', '') AS date_of_meeting_scheduled,
                NULLIF(ct.props->>'mql_ae_lost_reason', '') AS mql_ae_lost_reason,
+               NULLIF(ct.props->>'origin', '') AS origin,
+               NULLIF(ct.props->>'conversion_channel', '') AS conversion_channel,
                LOWER(NULLIF(ct.owner_email, '')) AS contact_owner,
                LOWER(NULLIF(c.prospecting_owner_email, '')) AS company_owner,
                (SELECT MAX((d.props->>'sql_date')::date) FROM prospect_deal_contacts dc
@@ -753,6 +766,8 @@ def _attributed(r: dict, bdrs: set[str]) -> str | None:
     sb = (r.get("scheduled_by") or "").strip().lower()
     if sb:
         return sb
+    if not _is_outbound(r):
+        return None
     for e in (r.get("contact_owner"), r.get("company_owner")):
         if e and e in bdrs:
             return e
@@ -817,7 +832,13 @@ def _deal_candidates(cur, deal_id: int | None = None) -> list[dict]:
                   JOIN prospect_contacts ct ON ct.id = dc.contact_id
                  WHERE dc.deal_id = d.id AND NULLIF(ct.props->>'scheduled_by', '') IS NOT NULL
                  ORDER BY ct.id LIMIT 1) AS scheduled_by,
-               LOWER(NULLIF(c.prospecting_owner_email, '')) AS company_owner
+               LOWER(NULLIF(c.prospecting_owner_email, '')) AS company_owner,
+               EXISTS (SELECT 1 FROM prospect_deal_contacts dc
+                         JOIN prospect_contacts ct ON ct.id = dc.contact_id
+                        WHERE dc.deal_id = d.id
+                          AND (LOWER(TRIM(COALESCE(ct.props->>'origin', ''))) = 'outbound'
+                               OR LOWER(TRIM(COALESCE(ct.props->>'conversion_channel', ''))) LIKE 'outbound%%')
+                      ) AS has_outbound
           FROM prospect_deals d
           LEFT JOIN prospect_companies c ON c.id = d.company_id
           LEFT JOIN prospect_deal_stages st ON st.pipeline_key = d.pipeline_key AND st.stage_key = d.stage_key
@@ -849,7 +870,8 @@ def _deal_gap(r: dict, ranges: dict, positions: dict, bdrs: set[str]) -> dict | 
     day = suggestion or _day(r.get("created_at"))
     if not day or day < GAPS_SINCE.isoformat():
         return None
-    who = r.get("scheduled_by") or (r["company_owner"] if r.get("company_owner") in bdrs else None)
+    # Sin Scheduled By, la BDR dueña de la empresa sólo si algún contacto es outbound (_is_outbound).
+    who = r.get("scheduled_by") or (r["company_owner"] if r.get("has_outbound") and r.get("company_owner") in bdrs else None)
     return {"metric": "sql", "date": day, "attributed_to": who, "missing": ["sql_date"],
             "suggestion": {"key": "sql_date", "value": suggestion} if suggestion else None}
 

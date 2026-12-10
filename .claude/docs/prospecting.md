@@ -520,7 +520,12 @@ Código en `backend/prospecting/` (`constants.py`, `store.py`, `workflows.py`) +
     con reunión y sin SQL → exige el motivo.
   **Atribución** (decisión de la owner): Scheduled By; si falta, el owner del contacto y si no, el PO
   de la empresa, sólo si es BDR (`users.role` con BDR). Sin BDR (inbound) no se avisa. Al
-  2026-12-03 eran 78 registros. Se muestra en tres lugares:
+  2026-12-03 eran 78 registros. **Ese respaldo sólo para outbound (2026-12-10)**: sin Scheduled By,
+  se pide sólo si Origin = Outbound o Conversion Channel empieza con «Outbound» (`_is_outbound`;
+  en negocios, `has_outbound` = algún contacto lo es). Antes 56 de 58 avisos eran de MKT (Website
+  Organic, Event…) por ser de la empresa de una BDR, y Manuela les cargó Scheduled By: se vaciaron
+  #9597, #9578 (Jack Guan, duplicados) y #9577. Con Scheduled By cargado no cambia nada (ya cuenta
+  en los paneles). Se muestra en tres lugares:
   - en la ficha del contacto y del negocio, `metric_gaps` en GET y al guardar (`_with_gaps`, con
     SAVEPOINT: nunca rompe la ficha), con un banner y links al campo;
   - al guardar, un toast «Ahora cuenta» o «Todavía falta»;
