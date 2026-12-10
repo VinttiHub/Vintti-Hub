@@ -232,7 +232,7 @@ def resolve_links(cur, items: list[dict]) -> None:
 
 
 def find_adoptable(cur, pipeline_key: str, contact_ids: list, company_id, created_at,
-                   exclude=(), window_days: int = ADOPT_WINDOW_DAYS) -> dict | None:
+                   exclude=(), window_days: int = ADOPT_WINDOW_DAYS, created_after=None) -> dict | None:
     """El negocio del Hub que es el mismo que uno de HubSpot (2026-11-24).
 
     Mientras HubSpot siga creando negocios, cada reunión agendada genera dos: el del workflow
@@ -240,17 +240,26 @@ def find_adoptable(cur, pipeline_key: str, contact_ids: list, company_id, create
     dummy, mismo pipeline, abierto, creado a menos de `window_days` del createdate de HubSpot y
     con **algún contacto en común**; si el de HubSpot no tiene contactos en el Hub, misma
     empresa. Desempate: el más viejo. Lo usan el sync (adopta en vez de crear) y
-    `scripts/merge_duplicate_deals.py` (fusiona los pares que ya existían)."""
+    `scripts/merge_duplicate_deals.py` (fusiona los pares que ya existían).
+
+    `created_after` (2026-12-10, `deal_merge`): en vez de la ventana alrededor de `created_at`,
+    cualquier negocio del Hub creado desde esa fecha (la de la reunión agendada). Cubre el
+    workflow #13 que dispara días después, cuando al contacto le asignan la empresa (Powertranz)."""
     base = """
         SELECT d.* FROM prospect_deals d
           LEFT JOIN prospect_deal_stages s ON s.pipeline_key = d.pipeline_key AND s.stage_key = d.stage_key
          WHERE NULLIF(d.hubspot_deal_id, '') IS NULL AND NOT d.is_dummy AND d.pipeline_key = %s
            AND NOT COALESCE(s.is_closed, FALSE) AND d.stage_key NOT IN ('closed_won', 'closed_lost')
-           AND d.created_at BETWEEN COALESCE(%s::timestamptz, NOW()) - make_interval(days => %s)
-                                AND COALESCE(%s::timestamptz, NOW()) + make_interval(days => %s)
+           {window}
            AND NOT (d.id = ANY(%s))
     """
-    args = [pipeline_key, created_at, window_days, created_at, window_days, list(exclude) or [0]]
+    if created_after is not None:
+        base = base.format(window="AND d.created_at >= %s::timestamptz")
+        args = [pipeline_key, created_after, list(exclude) or [0]]
+    else:
+        base = base.format(window="AND d.created_at BETWEEN COALESCE(%s::timestamptz, NOW()) - make_interval(days => %s)\n"
+                                  "                                AND COALESCE(%s::timestamptz, NOW()) + make_interval(days => %s)")
+        args = [pipeline_key, created_at, window_days, created_at, window_days, list(exclude) or [0]]
     if contact_ids:
         cur.execute(base + " AND EXISTS (SELECT 1 FROM prospect_deal_contacts x WHERE x.deal_id = d.id "
                     "AND x.contact_id = ANY(%s)) ORDER BY d.created_at, d.id LIMIT 1", args + [list(contact_ids)])

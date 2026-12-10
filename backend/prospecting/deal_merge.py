@@ -8,7 +8,10 @@ al día siguiente el workflow crea el suyo y nadie vuelve a mirar. Por eso `run(
 de cada sync de negocios (cron horario) y en `scripts/merge_duplicate_deals.py`.
 
 Pares: negocio de HubSpot reciente + `find_adoptable` (ventana de 3 días, contacto en común o
-misma empresa). Qué negocio queda:
+misma empresa). Segunda pasada (2026-12-10): si el negocio del Hub llegó días después porque al
+contacto le asignaron la empresa tarde (el workflow la exige; Powertranz, 9 días), se empareja por
+la reunión: HubSpot creado a ≤3 días de `date_of_meeting_scheduled` del contacto + negocio del Hub
+creado desde esa fecha. Qué negocio queda:
   1. el que tiene oportunidad del hub;
   2. si no, el de etapa más avanzada (Closed Lost / Closed Won cuentan como lo más avanzado);
   3. empate → el de HubSpot.
@@ -20,6 +23,7 @@ que ahora lleva el que queda. Idempotente.
 from __future__ import annotations
 
 import logging
+from datetime import date
 
 from psycopg2.extras import Json
 
@@ -52,7 +56,7 @@ def find_pairs(cur, days: int) -> list:
             ORDER BY d.created_at, d.id""",
         (days,),
     )
-    pairs, used = [], set()
+    pairs, used, left = [], set(), []
     for t in [dict(r) for r in cur.fetchall()]:
         h = hd.find_adoptable(cur, t["pipeline_key"], t["contact_ids"], t["company_id"], t["created_at"],
                               exclude=used, window_days=PAIR_WINDOW_DAYS)
@@ -60,7 +64,39 @@ def find_pairs(cur, days: int) -> list:
             used.add(h["id"])
             t.pop("contact_ids", None)
             pairs.append((h, t))
+        elif t["contact_ids"]:
+            left.append(t)
+    # Segunda pasada (2026-12-10): el negocio del Hub nació mucho después que el de HubSpot porque el
+    # workflow #13 exige empresa y al contacto se la asignaron días más tarde (Powertranz: 9 días).
+    # Ancla = la reunión agendada del contacto: si el de HubSpot es el de esa reunión, cualquier
+    # negocio del Hub creado desde ese día con el mismo contacto es el mismo. Un re-agendado cambia
+    # la fecha y el de HubSpot viejo deja de estar cerca: ésos siguen siendo dos.
+    for t in left:
+        meeting = _meeting_date(cur, t["contact_ids"])
+        if meeting is None or abs((t["created_at"].date() - meeting).days) > PAIR_WINDOW_DAYS:
+            continue
+        h = hd.find_adoptable(cur, t["pipeline_key"], t["contact_ids"], t["company_id"], t["created_at"],
+                              exclude=used, created_after=meeting.isoformat())
+        if h:
+            used.add(h["id"])
+            t.pop("contact_ids", None)
+            pairs.append((h, t))
     return pairs
+
+
+def _meeting_date(cur, contact_ids: list):
+    """La `date_of_meeting_scheduled` más reciente de esos contactos, o None."""
+    cur.execute("SELECT props->>'date_of_meeting_scheduled' AS d FROM prospect_contacts "
+                "WHERE id = ANY(%s) AND NULLIF(props->>'date_of_meeting_scheduled', '') IS NOT NULL",
+                (list(contact_ids),))
+    best = None
+    for r in cur.fetchall():
+        try:
+            d = date.fromisoformat(str(r["d"])[:10])
+        except ValueError:
+            continue
+        best = d if best is None or d > best else best
+    return best
 
 
 def keep_and_drop(h: dict, t: dict) -> tuple:

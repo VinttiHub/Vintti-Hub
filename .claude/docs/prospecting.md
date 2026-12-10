@@ -322,7 +322,17 @@ Código en `backend/prospecting/` (`constants.py`, `store.py`, `workflows.py`) +
   (`find_pairs` + `merge`, antes en `scripts/merge_duplicate_deals.py`, que ahora lo importa) corre al
   final de cada `hubspot_deals.sync()` no-dry (stat `duplicados_fusionados`, SAVEPOINT por par).
   `merge()` también pasa la empresa si el que queda no tiene (`D.set_company`) y recalcula
-  `pull_into_deal` + `summary_for_contacts`.
+  `pull_into_deal` + `summary_for_contacts`. **Empresa asignada tarde (2026-12-10)**: el workflow #13
+  exige `company.name`; si el contacto entra por Calendly sin empresa, HubSpot trae su negocio ese día
+  y el #13 recién crea el suyo cuando una persona le pone la empresa (Powertranz #612/#651: 9 días;
+  también Apparel Works, Intio Capital, Boyum). Fuera de la ventana de 3 días → no se fusionaban.
+  `find_pairs` tiene una **segunda pasada** anclada en la reunión: negocio de HubSpot creado a ≤3 días
+  de la `date_of_meeting_scheduled` (más reciente) de sus contactos + negocio del Hub con ese contacto
+  creado desde esa fecha (`find_adoptable(created_after=)`). Un re-agendado cambia la fecha → siguen
+  siendo dos. Fusión puntual (incluso cerrados o fuera de ventana): `scripts/merge_duplicate_deals.py
+  --pair KEEP DROP [--apply]`; se niega si los dos tienen id de HubSpot u oportunidad. **No es del
+  Hub**: Trace #666/#669 — HubSpot creó uno por pipeline (Hiring y, al marcar Vintti AI, otro en Vintti
+  AI); los dos llegan por el sync con su id y no se fusionan desde acá.
 
 ### Tabla, vistas y paneles
 
