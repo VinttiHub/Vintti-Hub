@@ -1820,6 +1820,7 @@
       '<label class="pr-filter"><span class="pr-filter__label">Semana (opcional: pisa la del CSV)</span><input type="text" class="pr-filter__input" id="prImWeek" placeholder="Semana 48"></label>' +
       "</div>" +
       '<div class="pr-import__map" id="prImMap" hidden></div>' +
+      '<div class="pr-import__map" id="prImFix" hidden></div>' +
       '<div class="pr-import__result" id="prImResult" hidden></div>' +
       '<p class="pr-bulkedit__err" id="prImErr" hidden></p>' +
       '<div class="pr-modal__foot"><button type="button" class="pr-btn" data-im="cancel">Cancelar</button>' +
@@ -1829,6 +1830,10 @@
     var q = function (id) { return box.querySelector("#" + id); };
     var btn = function (k) { return box.querySelector('[data-im="' + k + '"]'); };
     var csvText = null, mapping = null, running = false, done = false;
+    /* Valores de lista mal escritos (2026-12-10): {campo: {valor del CSV: opción o ""}}. Arranca
+       con la sugerencia del backend y la persona la cambia en «Valores que no coinciden con el Hub».
+       No cambia qué pasa con cada fila (eso es dominio / LinkedIn / owner): no pide revisar de nuevo. */
+    var valueMap = {};
     var err = function (msg) { q("prImErr").hidden = !msg; q("prImErr").textContent = msg || ""; };
     var close = function () { if (running) return; box.remove(); document.removeEventListener("keydown", onKey); };
     var onKey = function (e) { if (e.key === "Escape") close(); };
@@ -1853,7 +1858,9 @@
       reset();
       csvText = null;
       mapping = null;
+      valueMap = {};
       q("prImMap").hidden = true;
+      q("prImFix").hidden = true;
       var f = this.files && this.files[0];
       if (!f) return;
       var rd = new FileReader();
@@ -1900,6 +1907,36 @@
       reset();
     });
 
+    var renderFixes = function (r) {
+      var fixes = r.fixes || [];
+      fixes.forEach(function (x) {
+        var m = valueMap[x.field] = valueMap[x.field] || {};
+        if (!(x.value in m)) m[x.value] = x.suggestion || "";
+      });
+      if (!fixes.length) { q("prImFix").hidden = true; q("prImFix").innerHTML = ""; return; }
+      q("prImFix").innerHTML = '<div class="pr-filter__label">Valores que no coinciden con el Hub</div>' +
+        '<p class="pr-note">Estos valores no son una opción del Hub. Se cargan como dice la última columna: revisá la sugerencia o cambiala. ' +
+          "No hace falta editar el CSV.</p>" +
+        '<div class="pr-import__list"><table class="pr-table pr-import__cols"><thead><tr><th>Columna</th><th>Valor en el CSV</th><th>Filas</th><th>Se carga como</th></tr></thead><tbody>' +
+        fixes.map(function (x) {
+          var cur = valueMap[x.field][x.value];
+          return "<tr" + (cur ? "" : ' class="is-off"') + "><td><b>" + esc(x.label) + "</b></td><td>" + esc(x.value) + "</td><td>" + x.count + "</td>" +
+            '<td><select class="pr-filter__input" data-nosearch data-fix-field="' + esc(x.field) + '" data-fix-value="' + esc(x.value) + '">' +
+              '<option value="">Dejar vacío</option>' +
+              x.options.map(function (o) {
+                return '<option value="' + esc(o) + '"' + (o === cur ? " selected" : "") + ">" + esc(o) + (o === x.suggestion ? " (sugerida)" : "") + "</option>";
+              }).join("") + "</select></td></tr>";
+        }).join("") + "</tbody></table></div>";
+      q("prImFix").hidden = false;
+    };
+    q("prImFix").addEventListener("change", function (e) {
+      var s = e.target.closest("[data-fix-field]");
+      if (!s) return;
+      var f = s.getAttribute("data-fix-field");
+      (valueMap[f] = valueMap[f] || {})[s.getAttribute("data-fix-value")] = s.value;
+      s.closest("tr").classList.toggle("is-off", !s.value);
+    });
+
     // Las pills filtran la tabla por resultado (click de nuevo o «Ver todas» → todas).
     var lastResult = null, rowFilter = null;
     var render = function (r) {
@@ -1941,6 +1978,7 @@
       b.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> ' + (dry ? "Revisando…" : "Importando…");
       var payload = { csv: csvText, owner_email: owner, week_label: q("prImWeek").value.trim(), dry: dry };
       if (mapping) payload.mapping = mapping;
+      payload.value_map = valueMap;
       var call = dry ? api("/prospecting/companies/import", { method: "POST", body: JSON.stringify(payload) })
         : importInBatches(payload, b);
       call
@@ -1948,6 +1986,7 @@
           mapping = r.mapping;
           rowFilter = null;
           renderMap(r);
+          renderFixes(r);
           render(r);
           if (dry) {
             var n = r.summary ? r.summary.create + r.summary.assign : 0;
@@ -1960,7 +1999,7 @@
             btn("go").hidden = true;
             btn("check").hidden = true;
             btn("cancel").textContent = "Cerrar";
-            box.querySelectorAll("#prImMap select").forEach(function (x) { x.disabled = true; });
+            box.querySelectorAll("#prImMap select, #prImFix select").forEach(function (x) { x.disabled = true; });
             load();
             toast('<i class="fa-solid fa-file-import"></i> Importación lista: ' + r.summary.create + " creadas, " + r.summary.assign + " asignadas.");
           }

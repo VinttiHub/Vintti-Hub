@@ -423,6 +423,17 @@ Código en `backend/prospecting/` (`constants.py`, `store.py`, `workflows.py`) +
   Motivo: ~860 filas en un request pasaron los 120 s del balanceador de App Runner → «Could not reach» y se
   perdió el detalle (gunicorn, con timeout 300, igual commiteó). Sin `rows_range` (backend viejo) el JS toma la
   respuesta como el import completo. Las pills del resultado filtran la tabla por acción.
+  **Valores de lista mal escritos (2026-12-10)**: antes Lead Source «clay» frenaba la fila al crear
+  (`create_company` valida enums) y Size / Origin mal escritos se guardaban tal cual. Ahora el dry devuelve
+  `fixes` (`csv_import.value_fixes`: por columna con `options` enum/multi, cada valor distinto que no es
+  opción + cuántas filas + `suggestion`) y el modal los muestra en «Valores que no coinciden con el Hub»
+  con un desplegable (sugerida preseleccionada, o «Dejar vacío»). La página manda `value_map`
+  `{campo: {valor: opción o ""}}` (`clean_value_map` descarta lo que no sea opción) y `apply_mapping` lo
+  aplica; sin entrada usa la sugerencia. **Ninguna fila falla por un valor de lista**: va la opción o queda
+  vacío (Lead Source vacío → «Manual», como antes). `suggest_option()`: igual sin mayúsculas/acentos/símbolos →
+  rango numérico si la lista es de rangos (Size: «5,001-10,000» → 5000+) → difflib ≥ 0.85 → todas las palabras
+  de una opción en el valor → el valor es parte de UNA opción («sales nav» → Sales Navigator/LinkedIn) →
+  difflib ≥ 0.6. Cambiar un reemplazo no pide volver a revisar (no cambia la acción de cada fila).
 - **Exportar a CSV (2026-10-29)**: Acciones → «Exportar a CSV», con las columnas que se elijan
   (arranca con las de la tabla). `POST /prospecting/companies/export` y `/contacts/export`, mismos
   `ids` / `filters` que la edición masiva (`_bulk_target_ids()`), tope `EXPORT_MAX` = 20000. El

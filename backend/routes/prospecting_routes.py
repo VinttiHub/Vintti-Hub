@@ -557,7 +557,10 @@ def company_import():
             # Sin dominio ni LinkedIn no se puede clasificar nada: se muestra el paso Columnas y nada más.
             resp.update(summary=None, rows=[])
             return jsonify(resp)
-        rows = csv_import.apply_mapping(raw_rows, mapping)
+        # Valores de lista mal escritos: sugerencia + lo que eligió la persona en el modal.
+        resp["fixes"] = csv_import.value_fixes(raw_rows, mapping)
+        value_map = csv_import.clean_value_map(body.get("value_map"), mapping)
+        rows = csv_import.apply_mapping(raw_rows, mapping, value_map)
         active = {u["email"] for u in store.list_users(cur)}
         items = csv_import.classify(cur, rows, default_owner or None, bdrs, active)
         # Import por tandas (`rows: [desde, hasta]`, números de fila de Excel): se clasifica el CSV

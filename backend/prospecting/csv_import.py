@@ -26,7 +26,10 @@ fila; la fila sin owner usa el del desplegable.
 from __future__ import annotations
 
 import csv
+import difflib
 import io
+import re
+import unicodedata
 
 from prospecting import store
 from prospecting.constants import FIELDS, STATUS_RECYCLED
@@ -180,7 +183,137 @@ def clean_mapping(mapping: dict, headers: list[str], can_owner: bool) -> dict:
     return out
 
 
-def apply_mapping(rows: list[dict], mapping: dict) -> list[dict]:
+# --------------------------------------------------------------------------- #
+# Valores de lista (Lead Source, Size, Origin…) escritos distinto (2026-12-10)
+# --------------------------------------------------------------------------- #
+# Antes: Lead Source «clay» frenaba la fila al crear, y Size / Origin mal escritos se guardaban
+# tal cual. Ahora la revisión sugiere la opción del Hub, la persona la ve y la puede cambiar en
+# el modal (`value_map`), y ninguna fila falla por esto: va la opción elegida o queda vacío.
+def _norm(s) -> str:
+    s = unicodedata.normalize("NFD", str(s or "")).encode("ascii", "ignore").decode().lower()
+    return " ".join(re.findall(r"[a-z0-9]+", s))
+
+
+def _option_field(key):
+    f = next((x for x in FIELDS if x["key"] == key), None)
+    return f if f and f.get("options") and f["type"] in ("enum", "multi") else None
+
+
+def _parts(f: dict, v) -> list[str]:
+    """Los valores de una celda: uno, o varios separados por coma / ; en una multi."""
+    if v is None or not str(v).strip():
+        return []
+    if f["type"] == "multi":
+        return [x.strip() for x in re.split(r"[;,]", str(v)) if x.strip()]
+    return [str(v).strip()]
+
+
+_RANGE = re.compile(r"^\s*(\d+)\s*(?:-\s*(\d+)|\+)\s*$")
+
+
+def _range_option(opts: list[str], raw) -> str | None:
+    """Listas de rangos (Size: 1-10 … 5000+): el rango que contiene el primer número del valor
+    («51-200 employees» → 51-200, «5,001-10,000» → 5000+). None si la lista no es de rangos."""
+    ranges = []
+    for o in opts:
+        m = _RANGE.match(o)
+        if not m:
+            return None
+        lo = int(m.group(1))
+        ranges.append((lo, int(m.group(2)) if m.group(2) else None, o))
+    nums = re.findall(r"\d+", str(raw).replace(",", "").replace(".", ""))
+    if not nums:
+        return None
+    n = int(nums[0])
+    for lo, hi, o in ranges:
+        if (hi is None and n >= lo) or (hi is not None and lo <= n <= hi):
+            return o
+    return None
+
+
+def suggest_option(f: dict, raw) -> str | None:
+    """La opción del Hub que más probablemente quiso decir, o None. Orden: igual sin mayúsculas,
+    acentos ni símbolos → casi igual (difflib ≥ 0.85) → todas las palabras de UNA opción están en
+    el valor (la más específica) → la más parecida (difflib ≥ 0.6)."""
+    opts = f.get("options") or []
+    if raw in opts:
+        return raw
+    n = _norm(raw)
+    if not n:
+        return None
+    by_norm = {_norm(o): o for o in opts}
+    if n in by_norm:
+        return by_norm[n]
+    rng = _range_option(opts, raw)
+    if rng:
+        return rng
+    # Un error de tipeo («recycled clay», «apolo») antes que la regla de palabras.
+    close = difflib.get_close_matches(n, list(by_norm), n=1, cutoff=0.85)
+    if close:
+        return by_norm[close[0]]
+    words = set(n.split())
+    inside = [o for o in opts if _norm(o) and set(_norm(o).split()) <= words]
+    if inside:
+        # La más específica (más palabras) si una contiene a la otra: «Recycle Clay» antes que «Clay».
+        inside.sort(key=lambda o: -len(_norm(o).split()))
+        if len(inside) == 1 or len(_norm(inside[0]).split()) > len(_norm(inside[1]).split()):
+            return inside[0]
+    # Al revés: el valor es parte de UNA sola opción («linkedin», «sales nav» → Sales Navigator/LinkedIn).
+    part = [o for o in opts if all(any(w.startswith(x) for w in _norm(o).split()) for x in words)]
+    if len(part) == 1:
+        return part[0]
+    close = difflib.get_close_matches(n, list(by_norm), n=1, cutoff=0.6)
+    return by_norm[close[0]] if close else None
+
+
+def clean_value_map(raw, mapping: dict) -> dict:
+    """{campo: {valor del CSV: opción o ""}} de la página, sólo con opciones válidas."""
+    out = {}
+    if not isinstance(raw, dict):
+        return out
+    for key, m in raw.items():
+        f = _option_field(key) if key in (mapping or {}).values() else None
+        if not f or not isinstance(m, dict):
+            continue
+        out[key] = {str(v): c for v, c in m.items() if isinstance(c, str) and (c == "" or c in f["options"])}
+    return out
+
+
+def _fix(f: dict, v, value_map: dict):
+    parts = []
+    for p in _parts(f, v):
+        chosen = p if p in f["options"] else value_map.get(f["key"], {}).get(p)
+        if chosen is None:
+            chosen = suggest_option(f, p)
+        if chosen and chosen not in parts:
+            parts.append(chosen)
+    if f["type"] == "multi":
+        return parts or None
+    return parts[0] if parts else None
+
+
+def value_fixes(raw_rows: list[dict], mapping: dict) -> list[dict]:
+    """Valores de columnas con lista que no son una opción del Hub, con su sugerencia
+    (la sección «Valores que no coinciden con el Hub» del modal)."""
+    out = []
+    for h, key in mapping.items():
+        f = _option_field(key) if key else None
+        if not f:
+            continue
+        counts = {}
+        for r in raw_rows:
+            for p in _parts(f, r.get(h)):
+                if p not in f["options"]:
+                    counts[p] = counts.get(p, 0) + 1
+        for v, n in sorted(counts.items(), key=lambda x: (-x[1], x[0].lower())):
+            out.append({"field": key, "label": f["label"], "header": h, "value": v, "count": n,
+                        "suggestion": suggest_option(f, v), "options": f["options"]})
+    return out
+
+
+def apply_mapping(rows: list[dict], mapping: dict, value_map: dict | None = None) -> list[dict]:
+    value_map = value_map or {}
+    opt_fields = {k: _option_field(k) for k in mapping.values() if k}
     out = []
     for raw in rows:
         data = {}
@@ -190,6 +323,8 @@ def apply_mapping(rows: list[dict], mapping: dict) -> list[dict]:
             v = raw.get(h)
             if k == OWNER_KEY:
                 data[OWNER_KEY] = (v or "").strip() or None
+            elif opt_fields.get(k):
+                data[k] = _fix(opt_fields[k], v, value_map)
             else:
                 data[k] = store.clean_value(k, v)
         out.append(data)
