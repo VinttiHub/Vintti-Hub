@@ -121,6 +121,14 @@ Código en `backend/prospecting/` (`constants.py`, `store.py`, `workflows.py`) +
   `prospect_deleted_records` con `merged_into` (el sync de contactos no lo recrea; el de negocios,
   `resolve_links`, lo traduce al que quedó). Rutas `GET /contacts/<id>/merge-candidates`,
   `GET …/merge-preview?other=`, `POST …/merge`.
+  **La fusión no dispara workflows (2026-12-10)**: `merge_contacts` corre adentro de
+  `engine.silenced()` (contextvar: `emit_event` y `tick` no hacen nada, incluido lo que llaman
+  `update_contact` → `prop_sync` y `set_contact_company` → negocios) y la ruta ya no llama a
+  `_run_instant`. Para que tampoco inscriba el cron, `engine.filter_snapshot` antes y
+  `absorb_new_matches` después marcan como «ya cumplía» (`prospect_wf_match`) a los registros que
+  la fusión hizo cumplir; lo que ya cumplía antes y esperaba al cron no se toca. Las inscripciones
+  existentes se mueven y siguen; una meta/desinscripción que el que queda pase a cumplir la cierra
+  el próximo tick.
   **Lista general «Duplicados»** (botón en la barra de Contactos, con la cantidad de grupos; mismo
   permiso): `store.duplicate_groups()` — mismo nombre y apellido normalizados + (misma empresa, o uno
   sin empresa, o mismo dominio de mail no gratuito), agrupados con union-find, primero los que tienen

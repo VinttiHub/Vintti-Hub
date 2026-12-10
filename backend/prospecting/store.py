@@ -2117,7 +2117,30 @@ def _join_emails(*parts) -> list[str]:
 
 
 def merge_contacts(cur, keep_id: int, drop_id: int, choices: dict | None, actor: str | None) -> dict:
-    """Fusiona `drop_id` en `keep_id` y borra `drop_id`.
+    """Fusiona `drop_id` en `keep_id` sin disparar workflows (pedido de la owner, 2026-12-10):
+    ni «cuando cambia una propiedad» ni inscripciones por filtro, ahora ni en el cron. Lo que la
+    fusión hace cumplir queda como «ya cumplía» (engine.absorb_new_matches). Las inscripciones
+    que ya existían se mueven al que queda y siguen su curso."""
+    from prospecting import engine
+
+    keep_id, drop_id = int(keep_id), int(drop_id)
+    cur.execute("SELECT id, company_id FROM prospect_contacts WHERE id = ANY(%s)", ([keep_id, drop_id],))
+    companies = {r["company_id"] for r in cur.fetchall()} - {None}
+    contacts = [keep_id, drop_id]
+    now = engine.utcnow()
+    before = engine.filter_snapshot(cur, companies, contacts, now)
+    with engine.silenced():
+        res = _merge_contacts(cur, keep_id, drop_id, choices, actor)
+    cur.execute("SELECT company_id FROM prospect_contacts WHERE id = %s", (keep_id,))
+    row = cur.fetchone()
+    if row and row["company_id"] is not None:
+        companies.add(row["company_id"])
+    res["workflow_matches_absorbed"] = engine.absorb_new_matches(cur, before, companies, [keep_id], now)
+    return res
+
+
+def _merge_contacts(cur, keep_id: int, drop_id: int, choices: dict | None, actor: str | None) -> dict:
+    """Fusiona `drop_id` en `keep_id` y borra `drop_id` (sin silenciar: usar merge_contacts).
 
     `choices`: {propiedad: "other"} para los conflictos donde gana el valor del que se va
     (también "email": "other" = el mail del otro pasa a ser el principal). Lo que el que queda

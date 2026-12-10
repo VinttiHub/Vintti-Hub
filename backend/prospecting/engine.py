@@ -26,10 +26,12 @@ destino de prueba con [TEST] — una dummy nunca le escribe a una persona real.
 """
 from __future__ import annotations
 
+import contextvars
 import html
 import logging
 import random
 import re
+from contextlib import contextmanager
 from datetime import date, datetime, time, timedelta, timezone
 try:
     from zoneinfo import ZoneInfo
@@ -69,6 +71,57 @@ from prospecting.rules import (
 TZ = ZoneInfo(TIMEZONE)
 PAGE_URL = "https://vinttihub.vintti.com/prospecting.html"
 OPEN_STATUSES = ("active", "waiting")
+
+
+# --------------------------------------------------------------------------- #
+# Silencio: operaciones que no disparan workflows (fusionar contactos)
+# --------------------------------------------------------------------------- #
+_SILENT = contextvars.ContextVar("prospect_wf_silent", default=False)
+
+
+@contextmanager
+def silenced():
+    """Mientras dura, `emit_event()` y `tick()` no hacen nada: ni disparadores por evento ni
+    inscripciones/avances. Cubre todo lo que se llame adentro (update_contact → prop_sync,
+    set_contact_company → negocios). Para que el cron tampoco inscriba después, usar además
+    `filter_snapshot()` antes y `absorb_new_matches()` al final."""
+    tok = _SILENT.set(True)
+    try:
+        yield
+    finally:
+        _SILENT.reset(tok)
+
+
+def filter_snapshot(cur, company_ids, contact_ids, now: datetime | None = None) -> dict:
+    """{workflow_id: {ids que cumplen hoy}} de los workflows «por filtro», acotado a esas
+    empresas (y sus contactos) y esos contactos. Todos los registros, dummies incluidas."""
+    now = now or utcnow()
+    company_ids = sorted({int(c) for c in company_ids or [] if c is not None}) or None
+    contact_ids = sorted({int(c) for c in contact_ids or [] if c is not None}) or None
+    if company_ids is None and contact_ids is None:
+        return {}
+    out = {}
+    for wf in enabled_workflows(cur):
+        if wf["trigger"].get("type") != "filter":
+            continue
+        out[wf["id"]] = set(matching_ids(cur, wf["trigger"].get("conditions"), now, False, company_ids,
+                                         obj_of(wf), contact_ids))
+    return out
+
+
+def absorb_new_matches(cur, before: dict, company_ids, contact_ids, now: datetime | None = None) -> int:
+    """Los que pasaron a cumplir entre `before` y ahora quedan como «ya cumplía» sin inscribirse:
+    el cron no los toma como transición no cumple → cumple. Lo que ya cumplía antes (y quizá
+    esperaba al cron) no se toca: eso no lo causó la operación silenciada."""
+    now = now or utcnow()
+    after = filter_snapshot(cur, company_ids, contact_ids, now)
+    n = 0
+    for wf_id, ids in after.items():
+        new = sorted(ids - before.get(wf_id, set()))
+        if new:
+            snapshot_matches(cur, {"id": wf_id}, now, new)
+            n += len(new)
+    return n
 
 
 # --------------------------------------------------------------------------- #
@@ -611,6 +664,8 @@ def emit_event(cur, obj: str, record_id: int, kind: str, changes: list[dict], no
                actor: str | None = None, automatic: bool = True, row: dict | None = None) -> int:
     """Disparadores por evento del objeto. kind: 'created' | 'updated'. `changes` = [{field, old, new}].
     `row`: el registro ya leído (p. ej. lo que devolvió el UPDATE), para no volver a leerlo."""
+    if _SILENT.get():
+        return 0
     now = now or utcnow()
     wfs = [wf for wf in enabled_workflows(cur) if obj_of(wf) == obj and wf["trigger"].get("type") == "event"]
     if not wfs:
@@ -1639,6 +1694,9 @@ def tick(cur, now: datetime | None = None, automatic: bool = True, company_id: i
 
     now = now or utcnow()
     dummy_only = _dummy_only(automatic, dummy_only)
+    if _SILENT.get():
+        return {"now": now.isoformat(), "dummy_only": dummy_only, "enrolled": 0, "closed": 0,
+                "advanced": 0, "completed": 0, "failed": 0, "silenced": True}
     if isinstance(company_id, (list, tuple, set)):
         company_id = [c for c in company_id if c is not None] or None
         if company_id is None and contact_ids is None:

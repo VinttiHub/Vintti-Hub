@@ -879,13 +879,9 @@ def contact_merge(contact_id: int):
             denied = _gate(cur, staff=True)
             if denied:
                 return denied
+            # La fusión no dispara workflows (store.merge_contacts): sin _run_instant.
             res = store.merge_contacts(cur, keep, drop, body.get("choices") or {}, _current_email())
-            applied = []
-            if res["_changes"]:
-                cur.execute("SELECT company_id FROM prospect_contacts WHERE id = %s", (keep,))
-                applied = _run_instant(cur, cur.fetchone()["company_id"], "updated", res["_changes"],
-                                       _current_email(), obj="contact", record_id=keep)
-            out = _contact_response(cur, keep, applied)
+            out = _contact_response(cur, keep, [])
             out["merge"] = {k: v for k, v in res.items() if k != "_changes"}
     except LookupError:
         return jsonify({"error": "not_found"}), 404
