@@ -4166,6 +4166,13 @@ function offbCanAct(rec){
   return currentProfileEmail() === OFFBOARDING_JAZ || Number(rec?.hiring_manager_id) === Number(CURRENT_USER_ID);
 }
 
+// Cerrar el offboarding es sólo de Jazmín: el manager lo marcaba Complete
+// justo después de enviar el form y salía de Pending antes de que ella lo viera.
+function offbCanComplete(rec){
+  if (typeof rec?.can_complete === "boolean") return rec.can_complete;
+  return currentProfileEmail() === OFFBOARDING_JAZ;
+}
+
 function offbCanSubmit(rec){
   if (typeof rec?.can_submit === "boolean") return rec.can_submit;
   return Number(rec?.hiring_manager_id) === Number(CURRENT_USER_ID);
@@ -4259,7 +4266,7 @@ function renderInactiveTable(rows){
       if (canSubmit && !r.form_submitted){
         actions += `<button class="btn tiny" data-offb-fill="${r.user_id}">Fill</button>`;
       }
-      if (r.status !== "completed"){
+      if (offbCanComplete(r) && r.status !== "completed"){
         actions += `<button class="btn tiny" data-offb-complete="${r.user_id}">Complete</button>`;
       }
       if (r.computer_pickup && !r.computer_pickup_done){
@@ -4372,7 +4379,7 @@ async function loadOffboardingListBody(body){
         </div>
         <div class="offb-list__actions">
           ${offbCanSubmit(r) ? `<button class="btn tiny" data-offb-open="${r.user_id}">${r.form_submitted?"Edit":"Fill"}</button>` : ""}
-          ${offbCanAct(r) && r.status !== "completed" ? `<button class="btn tiny" data-offb-complete="${r.user_id}">Complete</button>` : ""}
+          ${offbCanComplete(r) && r.status !== "completed" ? `<button class="btn tiny" data-offb-complete="${r.user_id}">Complete</button>` : ""}
           ${offbCanAct(r) && r.computer_pickup && !r.computer_pickup_done ? `<button class="btn tiny ghost" data-offb-pickup="${r.user_id}">Pickup ✓</button>` : ""}
           ${!offbCanSubmit(r) && !offbCanAct(r) ? `<span class="offb-list__view">view only</span>` : ""}
         </div>

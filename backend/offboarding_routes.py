@@ -340,6 +340,7 @@ def offboarding_inactive():
         item = _serialize(r)
         item["can_act"] = _can_act(requester, r)
         item["can_submit"] = _can_submit(requester, r)
+        item["can_complete"] = _can_complete(requester, r)
         out.append(item)
     return jsonify(out)
 
@@ -366,6 +367,7 @@ def offboarding_get(user_id: int):
     item = _serialize(row)
     item["can_act"] = _can_act(requester, row)
     item["can_submit"] = _can_submit(requester, row)
+    item["can_complete"] = _can_complete(requester, row)
     return jsonify(item)
 
 
@@ -426,7 +428,17 @@ def offboarding_submit(user_id: int):
     return jsonify(result)
 
 
-def _mark(user_id: int, sql: str, guard=None):
+def _can_complete(requester: Optional[dict], row: dict) -> bool:
+    """Cerrar el offboarding (status='completed') es sólo de Jazmín. El hiring
+    manager envía/edita el form y marca el pickup, pero si también podía tocar
+    Complete lo hacía justo después de enviar (el botón quedaba al lado de Edit)
+    y el registro salía de Pending antes de que Jazmín lo viera. Pasó con un
+    empleado real."""
+    return bool(requester and requester["email"] == JAZ_EMAIL)
+
+
+def _mark(user_id: int, sql: str, guard=None, check=None):
+    check = check or _can_act
     conn = get_connection()
     try:
         with conn.cursor(cursor_factory=RealDictCursor) as cur:
@@ -439,8 +451,11 @@ def _mark(user_id: int, sql: str, guard=None):
             if not row:
                 return _err("Offboarding not found.", 404)
             row = dict(row)
-            if not _can_act(requester, row):
-                return _err("Only the Hiring Manager can update this offboarding.", 403)
+            if not check(requester, row):
+                msg = ("Only Jazmín can mark an offboarding as completed."
+                       if check is _can_complete
+                       else "Only the Hiring Manager can update this offboarding.")
+                return _err(msg, 403)
             if guard is not None:
                 blocked = guard(row)
                 if blocked:
@@ -481,6 +496,7 @@ def offboarding_complete(user_id: int):
          WHERE user_id = %s
         """,
         guard=_require_submitted_form,
+        check=_can_complete,
     )
 
 
