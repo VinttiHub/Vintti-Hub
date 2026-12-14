@@ -82,8 +82,7 @@
     el.innerHTML =
       '<section class="sqa-card">' +
         '<header class="sqa-head">' +
-          '<div class="sqa-title"><h2>SQLs by Area</h2>' +
-            '<button type="button" class="sqa-info" data-sqa-info aria-label="Cómo se calcula">i</button></div>' +
+          '<div class="sqa-title"><h2>SQLs by Area</h2></div>' +
           '<div class="sqa-controls">' +
             '<div class="sqa-seg" role="group" aria-label="Frecuencia">' + FREQS.map(function (f) {
               return '<button type="button" data-freq="' + f[0] + '">' + f[1] + '</button>';
@@ -94,7 +93,6 @@
           '</div>' +
         '</header>' +
         '<div class="sqa-areas" role="group" aria-label="Áreas" data-areas></div>' +
-        '<div class="sqa-def" data-def hidden></div>' +
         '<div class="sqa-kpis" data-kpis></div>' +
         '<div class="sqa-chart" data-chart></div>' +
         '<div class="sqa-rank" data-rank></div>' +
@@ -112,13 +110,6 @@
     var q = function (sel) { return el.querySelector(sel); };
     q('[data-from]').value = st.from;
     q('[data-to]').value = st.to;
-    q('[data-def]').innerHTML = '<strong>Cómo se cuenta.</strong> Todos los SQLs de la empresa, por área. ' +
-      '<b>Sales / MKT / Otros</b>: cuentas del CRM con fecha de SQL en el rango, la misma fuente que la pestaña Sales ' +
-      '(una por cuenta, sin cuentas internas; desde el 5-oct-2026 la SQL Date del deal, antes la fecha de la reunión) pero de <b>todas</b> las cuentas; ' +
-      'el área sale del <b>Conversion Channel</b> (no del Origin). ' + AREAS.slice(1).map(function (a) {
-        return '<b>' + a + '</b> = ' + esc(AREA_HINT[a]); }).join('; ') + '. ' +
-      '<b>AM</b> = ' + esc(AREA_HINT.AM) + ': opps New de un AM, sin Closed Lost, por fecha de NDA (o de cierre). ' +
-      'Se calcula en vivo.';
 
     var drawerRows = [], drawerName = '';
 
@@ -324,7 +315,6 @@
       if (e.target.closest('[data-csv]')) return downloadCsv();
       if (e.target.closest('[data-drawer]')) return;
       if (e.target.closest('[data-reset]')) return reset();
-      if (e.target.closest('[data-sqa-info]')) { q('[data-def]').hidden = !q('[data-def]').hidden; return; }
       var f = e.target.closest('[data-freq]');
       if (f) {
         var nf = f.getAttribute('data-freq');
