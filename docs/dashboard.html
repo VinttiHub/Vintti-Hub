@@ -922,6 +922,38 @@
                   data-bind="progress-fill" data-field="total_pct" data-reduce="first"></span></span>
           </div>
           <div class="bars__row">
+            <span class="bars__name" title="Mismo dato que la barra 'Sales' de la card 'SQL → Close Win' de la pestaña Sales.">SQL → Close Win · Sales
+              <span class="bars__name-sub">
+                <span data-chart="sa_kpi_sql_to_clientwin_30d" data-bind="text"
+                      data-field="sales_win" data-reduce="first" data-fmt="int">—</span> CW ·
+                <span data-chart="sa_kpi_sql_to_clientwin_30d" data-bind="text"
+                      data-field="sales_sql" data-reduce="first" data-fmt="int">—</span> closed
+              </span>
+            </span>
+            <span class="bars__val"
+                  data-chart="sa_kpi_sql_to_clientwin_30d"
+                  data-bind="text" data-field="sales_pct" data-reduce="first" data-fmt="percent">—</span>
+            <span class="bars__bar violet"><span
+                  data-chart="sa_kpi_sql_to_clientwin_30d"
+                  data-bind="progress-fill" data-field="sales_pct" data-reduce="first"></span></span>
+          </div>
+          <div class="bars__row">
+            <span class="bars__name" title="Mismo dato que la barra 'Mkt' de la card 'SQL → Close Win' de la pestaña Sales.">SQL → Close Win · Mkt
+              <span class="bars__name-sub">
+                <span data-chart="sa_kpi_sql_to_clientwin_30d" data-bind="text"
+                      data-field="mkt_win" data-reduce="first" data-fmt="int">—</span> CW ·
+                <span data-chart="sa_kpi_sql_to_clientwin_30d" data-bind="text"
+                      data-field="mkt_sql" data-reduce="first" data-fmt="int">—</span> closed
+              </span>
+            </span>
+            <span class="bars__val"
+                  data-chart="sa_kpi_sql_to_clientwin_30d"
+                  data-bind="text" data-field="mkt_pct" data-reduce="first" data-fmt="percent">—</span>
+            <span class="bars__bar violet"><span
+                  data-chart="sa_kpi_sql_to_clientwin_30d"
+                  data-bind="progress-fill" data-field="mkt_pct" data-reduce="first"></span></span>
+          </div>
+          <div class="bars__row">
             <span class="bars__name">AM conversion
               <span class="bars__name-sub">
                 <span data-chart="am_kpi_lara_winrate_30d" data-bind="text"
