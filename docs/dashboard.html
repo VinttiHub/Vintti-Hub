@@ -258,20 +258,7 @@
       <div class="grid skpi-grid">
 
         <!-- Row 1 · Hero KPIs -->
-        <div class="skpi-tile skpi-g-1 s-3">
-          <div class="skpi-tile__head">
-            <span class="skpi-tile__title">Gross Revenue YTD</span>
-            <span class="skpi-tile__tag">YTD</span>
-          </div>
-          <div class="skpi-tile__value" data-chart="gr_kpi_revenue_ytd" data-bind="text" data-field="revenue_staffing_ytd" data-reduce="first" data-fmt="currency-k">—</div>
-          <div class="skpi-tile__delta">
-            <span data-chart="gr_kpi_revenue_ytd" data-bind="text" data-field="revenue_staffing_ytd_yoy_pct" data-reduce="first" data-fmt="delta-percent" data-class-on-sign>—</span> vs PY
-            <span style="color:#8a93a3;font-weight:600" title="Gross Revenue YTD del año anterior (mismo período ene–corte). El % compara el valor actual del tile contra este.">· PY <span data-chart="gr_kpi_revenue_ytd" data-bind="text" data-field="revenue_staffing_ytd_py" data-reduce="first" data-fmt="currency-k">—</span></span>
-          </div>
-          <button type="button" class="skpi-tile__detail-btn" data-kpi-detail-open="revenue-ytd" aria-label="Ver detalle Revenue YTD">Ver detalle</button>
-        </div>
-
-        <div class="skpi-tile skpi-g-2 s-3">
+        <div class="skpi-tile skpi-g-2 s-4">
           <div class="skpi-tile__head">
             <span class="skpi-tile__title">GMRR</span>
             <span class="skpi-tile__tag">Revenue</span>
@@ -283,7 +270,7 @@
           <button type="button" class="skpi-tile__detail-btn" data-kpi-detail-open="gmrr" aria-label="Ver detalle GMRR">Ver detalle</button>
         </div>
 
-        <div class="skpi-tile skpi-g-3 s-3">
+        <div class="skpi-tile skpi-g-3 s-4">
           <div class="skpi-tile__head">
             <span class="skpi-tile__title">MRR</span>
             <span class="skpi-tile__tag">Fee</span>
@@ -295,7 +282,7 @@
           <button type="button" class="skpi-tile__detail-btn" data-kpi-detail-open="mrr-fee" aria-label="Ver detalle MRR Fee">Ver detalle</button>
         </div>
 
-        <div class="skpi-tile skpi-g-4 s-3">
+        <div class="skpi-tile skpi-g-4 s-4">
           <div class="skpi-tile__head">
             <span class="skpi-tile__title">Staffing fee avg</span>
             <span class="skpi-tile__tag">Actual</span>
@@ -510,31 +497,6 @@
           <button type="button" class="skpi-tile__detail-btn" data-kpi-detail-open="churn-m3" aria-label="Ver detalle Churn M3">Ver detalle</button>
         </div>
 
-        <!-- Grain pill + history table (Phase C will fill the data) -->
-        <div class="section s-12">
-          <div>
-            <h2>History · Staffing</h2>
-            <p>Snapshot por semana o por mes — controlado por el toggle.</p>
-          </div>
-          <div class="view-mode" data-view-key="grain">
-            <button type="button" class="view-mode__btn" data-view-value="week">Weekly</button>
-            <button type="button" class="view-mode__btn is-active" data-view-value="month">Monthly</button>
-            <button type="button" class="view-mode__btn" data-view-value="year">Yearly</button>
-          </div>
-        </div>
-
-        <div class="card s-12">
-          <div class="card__head">
-            <div>
-              <h3 class="card__title">Staffing · history</h3>
-              <p class="card__sub">Snapshot por <span data-grain-label>mes</span> — controlado por el toggle de grain.</p>
-            </div>
-            <span class="callout callout--soft" data-grain-callout>Monthly</span>
-          </div>
-          <div class="scroll-x" data-chart="gr_table_staffing_history" data-bind="dtable"
-               data-cols="periodo|Período|raw,mrr|MRR|currency-k,active_clients|Active clients|int,new_clients|New clients|int,reactivated_clients|Reactivated clients|int,churn_clients|Churn clients|int,active_contractors|Active contractors|int,new_contractors|New contractors|int,churn_contractors|Churn contractors|int,buyout_contractors|Buyout contractors|int"
-               data-empty-text="No data for this range"></div>
-        </div>
 
       </div>
     </div>
@@ -665,37 +627,12 @@
           <button type="button" class="skpi-tile__detail-btn" data-kpi-detail-open="active-clients-recruiting" aria-label="Ver detalle Active clients Recruiting">Ver detalle</button>
         </div>
 
-        <!-- Existing Recruiting upfront context chart -->
-        <div class="section s-12">
-          <div>
-            <h2>History · Recruiting</h2>
-            <p>Upfront recruiting revenue por close date.</p>
-          </div>
-          <div class="view-mode" data-view-key="grain">
-            <button type="button" class="view-mode__btn" data-view-value="week">Weekly</button>
-            <button type="button" class="view-mode__btn is-active" data-view-value="month">Monthly</button>
-            <button type="button" class="view-mode__btn" data-view-value="year">Yearly</button>
-          </div>
-        </div>
-
-        <div class="card s-12">
-          <div class="card__head">
-            <div>
-              <h3 class="card__title">Recruiting · history</h3>
-              <p class="card__sub">Revenue, FTEs y clientes por <span data-grain-label>mes</span>.</p>
-            </div>
-            <span class="callout callout--soft" data-grain-callout>Monthly</span>
-          </div>
-          <div class="scroll-x" data-chart="gr_table_recruiting_history" data-bind="dtable"
-               data-cols="periodo|Período|raw,revenue|Revenue|currency-k,active_clients|Active clients|int,new_clients|New clients|int,new_ftes|New FTEs|int"
-               data-empty-text="No data for this range"></div>
-        </div>
 
 
       </div>
     </div>
 
-    <!-- ============== SHARED SECTION · C&C Success (below both history tables) ============== -->
+    <!-- ============== SHARED SECTION · C&C Success ============== -->
     <header class="skpi-header skpi-header--shared">
       <div class="skpi-header__lead">
         <div class="skpi-header__avatar skpi-header__avatar--cc">C</div>
@@ -706,7 +643,7 @@
 
     <div class="grid skpi-grid">
       <!-- % Reemplazos colocados -->
-      <div class="skpi-tile s-3">
+      <div class="skpi-tile s-4">
         <div class="skpi-tile__head">
           <span class="skpi-tile__title">% Reemplazos colocados</span>
           <span class="skpi-tile__tag">Last 30d</span>
@@ -739,7 +676,7 @@
       </div>
 
       <!-- % Reemplazos colocados · Lifetime (mismo dataset, window=lifetime) -->
-      <div class="skpi-tile s-3">
+      <div class="skpi-tile s-4">
         <div class="skpi-tile__head">
           <span class="skpi-tile__title">% Reemplazos colocados</span>
           <span class="skpi-tile__tag">Lifetime</span>
@@ -771,43 +708,8 @@
         <button type="button" class="skpi-tile__detail-btn" data-kpi-detail-open="replacement-coverage-lifetime" aria-label="Ver detalle Reemplazos colocados Lifetime">Ver detalle</button>
       </div>
 
-      <!-- % Clientes con +1 candidato · Total -->
-      <div class="skpi-tile s-3">
-        <div class="skpi-tile__head">
-          <span class="skpi-tile__title">% Clientes con +1 candidato</span>
-          <span class="skpi-tile__tag">Total</span>
-        </div>
-        <div class="skpi-tile__value"
-             data-chart="gr_kpi_clients_multi_actual" data-bind="text"
-             data-field="pct_percent" data-reduce="first" data-fmt="percent">—</div>
-        <div class="skpi-tile__progress">
-          <div class="skpi-tile__progress-bar">
-            <span class="skpi-tile__progress-fill"
-                  data-chart="gr_kpi_clients_multi_actual" data-bind="progress-fill"
-                  data-field="pct_percent" data-reduce="first" data-target="70"></span>
-          </div>
-          <div class="skpi-tile__progress-meta">
-            <span>
-              <span data-chart="gr_kpi_clients_multi_actual" data-bind="text"
-                    data-field="mayor_a_1" data-reduce="first" data-fmt="int">—</span>
-              /
-              <span data-chart="gr_kpi_clients_multi_actual" data-bind="text"
-                    data-field="clientes_activos" data-reduce="first" data-fmt="int">—</span>
-              clientes activos
-            </span>
-            <span class="skpi-tile__progress-target">Target: 70%</span>
-          </div>
-        </div>
-        <p class="skpi-tile__sub" style="margin-top:6px;font-size:11px;color:#8a93a3;line-height:1.35;">
-          Total = clientes distintos (Staffing ∪ Recruiting) · no es S+R:
-          <span data-chart="gr_kpi_clients_multi_actual" data-bind="text" data-field="both_lines" data-reduce="first" data-fmt="int">—</span>
-          activos en ambas líneas se cuentan 1 vez.
-        </p>
-        <button type="button" class="skpi-tile__detail-btn" data-kpi-detail-open="clients-multi" aria-label="Ver detalle % Clientes con +1 candidato">Ver detalle</button>
-      </div>
-
       <!-- % Clientes con +1 candidato · Staffing (visible only on Staffing subtab) -->
-      <div class="skpi-tile s-3" data-subtab="staffing">
+      <div class="skpi-tile s-4" data-subtab="staffing">
         <div class="skpi-tile__head">
           <span class="skpi-tile__title">% Clientes con +1 candidato</span>
           <span class="skpi-tile__tag">Staffing</span>
@@ -837,7 +739,7 @@
       </div>
 
       <!-- % Clientes con +1 candidato · Recruiting (visible only on Recruiting subtab) -->
-      <div class="skpi-tile s-3" data-subtab="recruiting">
+      <div class="skpi-tile s-4" data-subtab="recruiting">
         <div class="skpi-tile__head">
           <span class="skpi-tile__title">% Clientes con +1 candidato</span>
           <span class="skpi-tile__tag">Recruiting</span>
@@ -878,7 +780,7 @@
 
     <div class="grid skpi-grid">
       <!-- Active Pipeline -->
-      <div class="skpi-tile s-4">
+      <div class="skpi-tile s-6">
         <div class="skpi-tile__head">
           <span class="skpi-tile__title">Active pipeline</span>
           <span class="skpi-tile__tag">Opps</span>
@@ -897,7 +799,7 @@
       </div>
 
       <!-- Pipeline × CR − Churn · Staffing -->
-      <div class="skpi-tile s-4">
+      <div class="skpi-tile s-6">
         <div class="skpi-tile__head">
           <span class="skpi-tile__title">Net client adds</span>
           <span class="skpi-tile__tag">Staffing</span>
@@ -911,32 +813,6 @@
                 data-field="pipe_staffing" data-reduce="first" data-fmt="int">—</span> opps
         </div>
         <button type="button" class="skpi-tile__detail-btn" data-kpi-detail-open="pipeline-cr-churn" aria-label="Ver detalle Pipeline × CR − Churn">Ver detalle</button>
-      </div>
-
-      <!-- Pipeline × CR − Churn · Staffing ($, money-based) -->
-      <div class="skpi-tile s-4">
-        <div class="skpi-tile__head">
-          <span class="skpi-tile__title">Net fee$ expected</span>
-          <span class="skpi-tile__tag">Staffing $</span>
-        </div>
-        <div class="skpi-tile__value"
-             data-chart="gr_kpi_pipeline_cr_minus_churn" data-bind="text"
-             data-field="net_mrr_fee_staffing_30d" data-reduce="first" data-fmt="currency-k" data-class-on-sign>—</div>
-        <div class="skpi-tile__sub">
-          Net MRR fee expected (30d) ·
-          <span data-chart="gr_kpi_pipeline_cr_minus_churn" data-bind="text"
-                data-field="pipe_fee_staffing" data-reduce="first" data-fmt="currency-k">—</span> fee pipeline
-        </div>
-        <div class="skpi-tile__sub">
-          Net LTV ·
-          <span data-chart="gr_kpi_pipeline_cr_minus_churn" data-bind="text"
-                data-field="net_ltv_fee_staffing_30d" data-reduce="first" data-fmt="currency-k">—</span>
-          (LTV
-          <span data-chart="gr_kpi_pipeline_cr_minus_churn" data-bind="text"
-                data-field="ltv_months" data-reduce="first" data-fmt="int">—</span>
-          months)
-        </div>
-        <button type="button" class="skpi-tile__detail-btn" data-kpi-detail-open="pipeline-cr-churn-money" aria-label="Ver detalle Pipeline × CR − Churn $">Ver detalle</button>
       </div>
 
       <!-- SQL Sales · multi-window -->
@@ -1306,6 +1182,64 @@
              data-cohort-chart="mg_table_cohort_by_client"
              data-cols="client_name|Clientes|raw,total_employees|Total empleados|int,gmrr|GMRR|currency,mrr|MRR|currency,margin_pct|Margin|percent2,weight_pct|Weight over|percent2"
              data-empty-text="Sin datos de clientes."></div>
+      </div>
+    </div>
+
+    <!-- ============== SHARED SECTION · History · Staffing (Staffing only, al final) ============== -->
+    <div class="grid skpi-grid" data-subtab="staffing">
+      <!-- Grain pill + history table (Phase C will fill the data) -->
+      <div class="section s-12">
+        <div>
+          <h2>History · Staffing</h2>
+          <p>Snapshot por semana o por mes — controlado por el toggle.</p>
+        </div>
+        <div class="view-mode" data-view-key="grain">
+          <button type="button" class="view-mode__btn" data-view-value="week">Weekly</button>
+          <button type="button" class="view-mode__btn is-active" data-view-value="month">Monthly</button>
+          <button type="button" class="view-mode__btn" data-view-value="year">Yearly</button>
+        </div>
+      </div>
+
+      <div class="card s-12">
+        <div class="card__head">
+          <div>
+            <h3 class="card__title">Staffing · history</h3>
+            <p class="card__sub">Snapshot por <span data-grain-label>mes</span> — controlado por el toggle de grain.</p>
+          </div>
+          <span class="callout callout--soft" data-grain-callout>Monthly</span>
+        </div>
+        <div class="scroll-x" data-chart="gr_table_staffing_history" data-bind="dtable"
+             data-cols="periodo|Período|raw,mrr|MRR|currency-k,active_clients|Active clients|int,new_clients|New clients|int,reactivated_clients|Reactivated clients|int,churn_clients|Churn clients|int,active_contractors|Active contractors|int,new_contractors|New contractors|int,churn_contractors|Churn contractors|int,buyout_contractors|Buyout contractors|int"
+             data-empty-text="No data for this range"></div>
+      </div>
+    </div>
+
+    <!-- ============== SHARED SECTION · History · Recruiting (Recruiting only, al final) ============== -->
+    <div class="grid skpi-grid" data-subtab="recruiting">
+      <!-- Existing Recruiting upfront context chart -->
+      <div class="section s-12">
+        <div>
+          <h2>History · Recruiting</h2>
+          <p>Upfront recruiting revenue por close date.</p>
+        </div>
+        <div class="view-mode" data-view-key="grain">
+          <button type="button" class="view-mode__btn" data-view-value="week">Weekly</button>
+          <button type="button" class="view-mode__btn is-active" data-view-value="month">Monthly</button>
+          <button type="button" class="view-mode__btn" data-view-value="year">Yearly</button>
+        </div>
+      </div>
+
+      <div class="card s-12">
+        <div class="card__head">
+          <div>
+            <h3 class="card__title">Recruiting · history</h3>
+            <p class="card__sub">Revenue, FTEs y clientes por <span data-grain-label>mes</span>.</p>
+          </div>
+          <span class="callout callout--soft" data-grain-callout>Monthly</span>
+        </div>
+        <div class="scroll-x" data-chart="gr_table_recruiting_history" data-bind="dtable"
+             data-cols="periodo|Período|raw,revenue|Revenue|currency-k,active_clients|Active clients|int,new_clients|New clients|int,new_ftes|New FTEs|int"
+             data-empty-text="No data for this range"></div>
       </div>
     </div>
 
