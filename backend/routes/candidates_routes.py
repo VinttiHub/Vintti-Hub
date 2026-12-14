@@ -14,6 +14,7 @@ from werkzeug.utils import secure_filename
 
 from db import get_connection
 from utils import services
+from utils.batch_permissions import require_batch_delete_permission
 from utils.storage_utils import (
     get_cv_keys,
     get_candidate_tests_documents,
@@ -2853,7 +2854,10 @@ def update_candidate_batch_status():
 
 @bp.route('/candidates_batches', methods=['DELETE'])
 def delete_candidate_from_batch():
-    data = request.get_json()
+    denied = require_batch_delete_permission()
+    if denied:
+        return denied
+    data = request.get_json(silent=True) or {}
     candidate_id = data.get('candidate_id')
     batch_id = data.get('batch_id')
 

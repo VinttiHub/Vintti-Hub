@@ -14,6 +14,7 @@ from dashboards.datasets._now import today_ar
 from db import get_connection
 from utils import services
 from utils.account_status import derive_account_status
+from utils.batch_permissions import require_batch_delete_permission
 from utils.alex import check_screening_questions, screening_question_texts
 from utils.client_inactive_alert import (
     TRIGGER_OPPORTUNITY_LOST,
@@ -2723,6 +2724,9 @@ def delete_candidate_from_pipeline(opportunity_id, candidate_id):
 
 @bp.route('/batches/<int:batch_id>', methods=['DELETE'])
 def delete_batch(batch_id):
+    denied = require_batch_delete_permission()
+    if denied:
+        return denied
     try:
         conn = get_connection()
         cur = conn.cursor()
