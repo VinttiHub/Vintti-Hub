@@ -234,6 +234,29 @@ no como `corte`, y antes se ignoraba (siempre mostraba el pipeline de hoy).
   distingue y una abierta sin fecha de NDA no cuenta.
 - El win rate 30d también se mueve con el corte (últimos 30 días hasta ese día).
 
+## SQLs by Area (Management Dashboard · sub-pestaña «SQLs», 2026-12-14)
+
+Todos los SQLs de la empresa con el formato visual de «SQLs by BDR» de Prospecting → Paneles (4 KPIs,
+barras, mapa de calor, detalle). **No es un dataset del dashboard** (no hay chart ni re-seed): ruta
+propia `GET /dashboards/sqls-by-area?from=&to=` (`dashboards_routes.py`, gate de usuario activo) →
+`backend/dashboards/sqls_by_area.py`, que devuelve filas a nivel registro (`date` + `area`). El front
+es `docs/assets/js/dashboards/sqls-by-area.js` + `docs/assets/css/sqls-by-area.css`; el CSS también
+oculta en esa sub-pestaña todo lo demás del channel (pill Window, OKRs, secciones compartidas).
+
+- **Sales / MKT / Otros** = la fuente de la pestaña Sales: tabla `account`, una fila por cuenta,
+  fecha = `SQL_ANCHOR` (`_sql_anchor.py`, corte 2026-10-05), sin `vintti_internal`, pero de **todas**
+  las cuentas (sin Outbound ni Mariano/Bahía). Área por **Conversion Channel** de la cuenta (no
+  Origin): `Outbound…` = Sales; `MKT_CHANNELS` (Website Organic, Social Media, AI, Webinar, Paid
+  Media, Event, Email Marketing, Newsletter, Press Action) = MKT; el resto (Referral, Import, NA,
+  Other, vacío) = Otros (fila aparte). «Igual que SQLs by BDR» era **sólo el formato visual**: la
+  1ª versión leía Prospecting y no cuadraba (2026: 239 SQLs en Prospecting vs 217 en `account`;
+  ~20 SQLs de Prospecting no tienen cuenta en el Hub).
+- **AM** = regla de `new_opps_am_detail.py` (opps New de `am_history()`, sin internal ni Closed
+  Lost, fecha `COALESCE(nda, close)`). Si cambia esa card o `_sql_anchor.py`, revisar ésta.
+- Frecuencias: Mensual / Semanal / Últimos 30 días (fija Desde = hoy−29 y barras por día; al
+  volver recupera el rango anterior). Chips por área.
+- Al 2026-12-14, 2026 por mes (AM/Sales/MKT/Otros): nov = 8/11/5/0. Cuenta de prueba «company testttttttt» (oct, sin canal) suma en Otros.
+
 ## Brand color palette (dashboards)
 
 When coloring dashboard cards/charts (especially the Sales-tab funnel & KPI cards in `docs/dashboard.html` + `docs/assets/css/control-dashboard-retro.css`), use ONLY these 5 brand primaries (each has 100/80/60/40/20% shade steps toward white):

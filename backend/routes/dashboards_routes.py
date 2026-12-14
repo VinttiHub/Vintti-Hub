@@ -182,6 +182,42 @@ def _row_to_dict(cur, row):
     return dict(zip([c[0] for c in cur.description], row))
 
 
+@bp.route("/sqls-by-area", methods=["GET"])
+def sqls_by_area_data():
+    """Sub-pestaña «SQLs» del Management Dashboard: filas a nivel registro por área
+    (AM / Sales / MKT / Otros). Ver `dashboards/sqls_by_area.py`."""
+    gate = _require_active_user()
+    if gate is not None:
+        return gate
+    from datetime import date as _date
+    from psycopg2.extras import RealDictCursor
+    from dashboards import sqls_by_area
+
+    def _d(name, default):
+        v = (request.args.get(name) or "").strip()
+        try:
+            return _date.fromisoformat(v) if v else default
+        except ValueError:
+            return default
+
+    today = _date.today()
+    date_from = _d("from", _date(today.year, 1, 1))
+    date_to = _d("to", today)
+    conn = get_connection()
+    try:
+        cur = conn.cursor(cursor_factory=RealDictCursor)
+        out = sqls_by_area.rows(cur, date_from, date_to)
+        cur.close()
+        out["from"] = date_from.isoformat()
+        out["to"] = date_to.isoformat()
+        return jsonify(out)
+    except Exception as exc:
+        logging.error("sqls_by_area failed: %s\n%s", exc, traceback.format_exc())
+        return jsonify({"error": "sqls_by_area_failed"}), 500
+    finally:
+        conn.close()
+
+
 @bp.route("/me", methods=["GET"])
 def me():
     email = _user_email()

@@ -1,0 +1,171 @@
+/* Management Dashboard · sub-pestaña «SQLs» (sqls-by-area.js).
+   Mismo look que «SQLs by BDR» de Prospecting → Paneles (prospecting.css · .pp-*). */
+
+/* ---------- Sub-pestaña SQLs (radio #gsub-sqls) ---------- */
+#gsub-sqls:checked ~ .shell .channel[data-channel="growth-new"] .subtabs label[for="gsub-sqls"] {
+  background: var(--ink, #0d121e);
+  color: #fff;
+}
+#gsub-sqls:checked ~ .shell .channel[data-channel="growth-new"] .sub-channel[data-sub-channel="sqls"] {
+  display: block;
+}
+/* En SQLs se ve sólo su panel: fuera la pill Window, el botón OKRs y las secciones compartidas. */
+#gsub-sqls:checked ~ .shell .channel[data-channel="growth-new"] > :not(.subtabs):not([data-sub-channel="sqls"]) {
+  display: none !important;
+}
+
+/* ---------- Tarjeta ---------- */
+.sqa-card {
+  --sqa-violet: #6c38ff;
+  --sqa-ink: #0d121e;
+  --sqa-ink-2: #4a5263;
+  --sqa-ink-3: #8a93a3;
+  --sqa-rule: #e6e8ef;
+  --sqa-soft: #f6f7fb;
+  background: #fff; border: 1px solid var(--sqa-rule); border-radius: 20px; padding: 22px 24px;
+  box-shadow: 0 1px 3px rgba(13, 18, 30, .04);
+  color: var(--sqa-ink);
+}
+.sqa-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+.sqa-title { display: flex; align-items: center; gap: 10px; }
+.sqa-title h2 { margin: 0; font-size: 22px; font-weight: 700; letter-spacing: -.01em; }
+.sqa-info {
+  width: 20px; height: 20px; border-radius: 50%; border: 0; cursor: pointer; font: 700 12px/20px inherit;
+  background: var(--sqa-ink-3); color: #fff; padding: 0; text-align: center;
+}
+.sqa-info:hover { background: var(--sqa-violet); }
+.sqa-controls { display: flex; align-items: flex-end; gap: 10px; flex-wrap: wrap; }
+.sqa-seg { display: inline-flex; background: var(--sqa-soft); border: 1px solid var(--sqa-rule); border-radius: 10px; padding: 3px; }
+.sqa-seg button {
+  border: 0; background: none; padding: 6px 12px; border-radius: 8px; font: inherit; font-size: 12.5px;
+  font-weight: 600; color: var(--sqa-ink-2); cursor: pointer;
+}
+.sqa-seg button.is-on { background: #fff; color: var(--sqa-violet); box-shadow: 0 1px 3px rgba(13, 18, 30, .1); }
+.sqa-date { display: flex; flex-direction: column; gap: 3px; font-size: 11px; font-weight: 600; color: var(--sqa-ink-3); text-transform: uppercase; letter-spacing: .04em; }
+.sqa-date input {
+  height: 34px; width: 150px; border: 1px solid var(--sqa-rule); border-radius: 10px; padding: 0 10px;
+  font: inherit; font-size: 13px; color: var(--sqa-ink); background: #fff;
+}
+.sqa-btn {
+  height: 34px; padding: 0 12px; border: 1px solid var(--sqa-rule); border-radius: 10px; background: #fff;
+  font: inherit; font-size: 13px; font-weight: 600; color: var(--sqa-ink); cursor: pointer;
+}
+.sqa-btn:hover { border-color: var(--sqa-violet); color: var(--sqa-violet); }
+
+/* Chips de área */
+.sqa-areas { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+.sqa-chip {
+  display: inline-flex; align-items: center; gap: 7px; height: 32px; padding: 0 14px; border-radius: 999px;
+  border: 1px solid var(--sqa-rule); background: #fff; font: inherit; font-size: 13px; font-weight: 600;
+  color: var(--sqa-ink-2); cursor: pointer;
+}
+.sqa-chip:hover { border-color: var(--c, var(--sqa-violet)); }
+.sqa-chip.is-on {
+  border-color: var(--c, var(--sqa-ink));
+  background: color-mix(in srgb, var(--c, var(--sqa-ink)) 10%, #fff);
+  color: var(--sqa-ink);
+}
+.sqa-chip[data-area-all].is-on { background: var(--sqa-ink); border-color: var(--sqa-ink); color: #fff; }
+.sqa-dot, .sqa-badge { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: var(--c); flex: 0 0 auto; }
+.sqa-badge { margin-right: 7px; vertical-align: 1px; }
+
+.sqa-def {
+  margin-top: 12px; padding: 12px 14px; border-radius: 12px; font-size: 13px; line-height: 1.5; color: var(--sqa-ink-2);
+  background: color-mix(in srgb, var(--sqa-violet) 6%, #fff); border: 1px solid color-mix(in srgb, var(--sqa-violet) 18%, #fff);
+}
+.sqa-note { padding: 40px 0; text-align: center; color: var(--sqa-ink-3); font-size: 13px; margin: 0; }
+.sqa-muted { color: var(--sqa-ink-3); }
+
+/* KPIs */
+.sqa-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-top: 16px; }
+.sqa-kpi {
+  display: flex; flex-direction: column; gap: 4px; padding: 12px 14px; border-radius: 12px;
+  background: var(--sqa-soft); border: 1px solid var(--sqa-rule); min-width: 0;
+}
+.sqa-kpi--accent { background: color-mix(in srgb, var(--sqa-violet) 7%, #fff); border-color: color-mix(in srgb, var(--sqa-violet) 20%, #fff); }
+.sqa-kpi__label { font-size: 11.5px; font-weight: 600; color: var(--sqa-ink-3); text-transform: uppercase; letter-spacing: .04em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sqa-kpi__value { font-size: 26px; font-weight: 700; line-height: 1.1; color: var(--sqa-ink); font-variant-numeric: tabular-nums; }
+.sqa-kpi__sub { font-size: 12.5px; line-height: 1.4; color: var(--sqa-ink-2); }
+.sqa-delta { font-weight: 700; color: var(--sqa-ink-3); }
+.sqa-delta.is-up { color: #3a6b00; }
+.sqa-delta.is-down { color: #b0127f; }
+
+/* Barras del total */
+.sqa-chart { margin-top: 18px; }
+.sqa-bars { display: flex; align-items: stretch; height: 250px; padding-top: 18px; }
+.sqa-bar {
+  flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: stretch; justify-content: flex-end;
+  border: 0; background: none; padding: 0; cursor: pointer; font: inherit; height: 100%;
+}
+.sqa-bar__track { flex: 1 1 auto; width: 100%; min-height: 0; display: flex; align-items: flex-end; justify-content: center; border-radius: 8px 8px 0 0; border-bottom: 1px solid var(--sqa-rule); transition: background .15s; }
+.sqa-bar:hover .sqa-bar__track { background: color-mix(in srgb, var(--sqa-violet) 5%, transparent); }
+.sqa-bar__fill {
+  position: relative; display: block; flex: 0 0 auto; width: 72%; max-width: 46px; min-width: 4px; border-radius: 7px 7px 2px 2px;
+  background: color-mix(in srgb, var(--sqa-violet) 70%, #fff); transition: background .15s;
+}
+.sqa-bar.is-current .sqa-bar__fill, .sqa-bar:hover .sqa-bar__fill { background: var(--sqa-violet); }
+.sqa-bar__val {
+  position: absolute; left: 50%; bottom: calc(100% + 4px); transform: translateX(-50%);
+  font-size: 12px; font-weight: 700; color: var(--sqa-ink); font-variant-numeric: tabular-nums;
+}
+.sqa-bar__x { flex: 0 0 auto; width: 100%; display: block; padding-top: 8px; font-size: 11.5px; color: var(--sqa-ink-3); white-space: nowrap; text-align: center; overflow: visible; }
+
+/* Mapa de calor */
+.sqa-rank { margin-top: 18px; }
+.sqa-rank__wrap { overflow-x: auto; border: 1px solid var(--sqa-rule); border-radius: 12px; }
+.sqa-heat { border-collapse: separate; border-spacing: 0; width: 100%; font-size: 13px; font-variant-numeric: tabular-nums; }
+.sqa-heat th, .sqa-heat td { padding: 4px; text-align: center; border-bottom: 1px solid var(--sqa-rule); white-space: nowrap; }
+.sqa-heat thead th { font-size: 11.5px; font-weight: 600; color: var(--sqa-ink-3); background: var(--sqa-soft); padding: 8px 4px; }
+.sqa-heat tfoot th, .sqa-heat tfoot td { border-bottom: 0; background: var(--sqa-soft); font-weight: 700; padding: 8px 4px; }
+.sqa-heat button { border: 0; background: none; font: inherit; color: inherit; cursor: pointer; padding: 2px 4px; border-radius: 6px; }
+.sqa-heat thead button:hover, .sqa-heat tfoot button:hover, .sqa-heat__tot button:hover, .sqa-heat__name button:hover { color: var(--sqa-violet); }
+.sqa-heat__name {
+  position: sticky; left: 0; z-index: 1; text-align: left !important; background: #fff; min-width: 150px;
+  padding-left: 12px !important; border-right: 1px solid var(--sqa-rule);
+}
+.sqa-heat thead .sqa-heat__name, .sqa-heat tfoot .sqa-heat__name { background: var(--sqa-soft); }
+.sqa-heat tbody .sqa-heat__name button { font-weight: 600; display: inline-flex; align-items: center; }
+.sqa-heat__tot { font-weight: 700; border-left: 1px solid var(--sqa-rule); min-width: 56px; }
+.sqa-cell {
+  min-width: 32px; height: 28px; font-weight: 600;
+  background: color-mix(in srgb, var(--c, var(--sqa-violet)) var(--pct), #fff) !important; color: var(--sqa-ink);
+}
+.sqa-cell[data-dark] { color: #fff; }
+.sqa-cell:hover { outline: 2px solid var(--c, var(--sqa-violet)); outline-offset: 1px; }
+.sqa-empty { color: color-mix(in srgb, var(--sqa-ink-3) 50%, #fff); }
+
+/* Detalle (drawer lateral) */
+.sqa-drawer { position: fixed; inset: 0; z-index: 1000; pointer-events: none; }
+.sqa-drawer__backdrop { position: absolute; inset: 0; background: rgba(13, 18, 30, .28); opacity: 0; transition: opacity .2s; }
+.sqa-drawer__panel {
+  position: absolute; top: 0; right: 0; bottom: 0; width: min(960px, 100vw); background: #fff;
+  box-shadow: -12px 0 40px rgba(13, 18, 30, .16); transform: translateX(100%); transition: transform .22s ease;
+  display: flex; flex-direction: column;
+}
+.sqa-drawer.is-open { pointer-events: auto; }
+.sqa-drawer.is-open .sqa-drawer__backdrop { opacity: 1; }
+.sqa-drawer.is-open .sqa-drawer__panel { transform: none; }
+.sqa-drawer__head {
+  display: flex; align-items: flex-start; justify-content: space-between; gap: 12px;
+  padding: 20px 22px 14px; border-bottom: 1px solid #e6e8ef;
+}
+.sqa-drawer__head h3 { margin: 0; font-size: 18px; font-weight: 700; color: #0d121e; }
+.sqa-drawer__head p { margin: 4px 0 0; font-size: 13px; color: #8a93a3; }
+.sqa-drawer__actions { display: flex; align-items: center; gap: 8px; }
+.sqa-drawer__close { border: 0; background: none; font-size: 26px; line-height: 1; cursor: pointer; color: #4a5263; padding: 0 4px; }
+.sqa-drawer__body { flex: 1 1 auto; overflow: auto; padding: 0 22px 22px; }
+.sqa-dtable { width: 100%; border-collapse: collapse; font-size: 13px; color: #0d121e; }
+.sqa-dtable th {
+  text-align: left; font-size: 11.5px; font-weight: 600; color: #8a93a3; text-transform: uppercase; letter-spacing: .04em;
+  padding: 12px 10px 8px; border-bottom: 1px solid #e6e8ef; position: sticky; top: 0; background: #fff;
+}
+.sqa-dtable td { padding: 9px 10px; border-bottom: 1px solid #e6e8ef; vertical-align: top; }
+.sqa-dtable a { color: #003bff; text-decoration: none; }
+.sqa-dtable a:hover { text-decoration: underline; }
+
+@media (max-width: 760px) {
+  .sqa-card { padding: 16px; }
+  .sqa-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .sqa-bars { height: 200px; }
+  .sqa-bar__val { font-size: 10.5px; }
+}

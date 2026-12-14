@@ -12,6 +12,7 @@
 
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="./assets/css/control-dashboard-retro.css?v=131">
+  <link rel="stylesheet" href="./assets/css/sqls-by-area.css?v=1">
 </head>
 <body>
 
@@ -51,6 +52,7 @@
 <!-- Sub-tab radios for Growth · New (Staffing | Recruiting) -->
 <input class="subtab-radios" type="radio" name="growth-sub" id="gsub-staffing" checked>
 <input class="subtab-radios" type="radio" name="growth-sub" id="gsub-recruiting">
+<input class="subtab-radios" type="radio" name="growth-sub" id="gsub-sqls">
 <input class="subtab-radios" type="radio" name="sales-sub" id="ssub-ae" checked>
 <input class="subtab-radios" type="radio" name="sales-sub" id="ssub-outbound">
 <input class="subtab-radios" type="radio" name="sales-sub" id="ssub-mgmt">
@@ -223,6 +225,7 @@
     <nav class="subtabs" role="tablist" aria-label="Growth subdivision">
       <label class="subtabs__btn" for="gsub-staffing">Staffing</label>
       <label class="subtabs__btn" for="gsub-recruiting">Recruiting</label>
+      <label class="subtabs__btn" for="gsub-sqls">SQLs</label>
     </nav>
 
     <!-- Botón "Actualizar OKRs": escribe las métricas actuales en el Google Sheet de
@@ -630,6 +633,13 @@
 
 
       </div>
+    </div>
+
+    <!-- ============== SUBTAB: SQLs ==============
+         Todos los SQLs (AM + Sales + MKT + Otros), formato de «SQLs by BDR» de Paneles.
+         Lo arma sqls-by-area.js; el resto del channel se oculta en esta sub-pestaña (sqls-by-area.css). -->
+    <div class="sub-channel" data-sub-channel="sqls">
+      <div id="sqlsByAreaMount"></div>
     </div>
 
     <!-- ============== SHARED SECTION · C&C Success ============== -->
@@ -11266,6 +11276,7 @@
 </div>
 
 <script src="./assets/js/dashboards/control-dashboard.js?v=167" defer></script>
+<script src="./assets/js/dashboards/sqls-by-area.js?v=2" defer></script>
   <script src="./assets/js/apriora-notifier.js?v=20260723-1" defer></script>
 </body>
 </html>
