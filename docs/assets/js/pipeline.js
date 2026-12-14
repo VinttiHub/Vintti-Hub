@@ -150,6 +150,8 @@ const BLACKLIST_CACHE = Object.create(null);
 const CANDIDATE_ASSOCIATION_CACHE = Object.create(null);
 const onlyDigits = s => String(s||'').replace(/\D/g, '');
 const BLACKLIST_TOOLTIP_TEXT = 'Black list';
+// También decide quién borra batches / saca candidatos de un batch en Candidates, y
+// el backend la replica en utils/batch_permissions.py: si tocás una, tocá la otra.
 const PIPELINE_DELETE_WHITELIST = new Set([
   'agostina@vintti.com',
   'agustin@vintti.com',

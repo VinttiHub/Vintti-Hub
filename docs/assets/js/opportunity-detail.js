@@ -4210,7 +4210,15 @@ async function reloadBatchCandidates() {
   }
 }
 
+// Borrar un batch o sacar un candidato de un batch: sólo la misma lista que puede
+// borrar en el Pipeline (PIPELINE_DELETE_WHITELIST de pipeline.js, que carga antes).
+function canDeleteInBatches() {
+  return typeof canCurrentUserDeletePipelineCandidate === 'function'
+    && canCurrentUserDeletePipelineCandidate();
+}
+
 function createBatchBox(batch) {
+  const canDelete = canDeleteInBatches();
   const box = document.createElement('div');
   box.classList.add('batch-box');
   box.setAttribute('data-batch-id', batch.batch_id);
@@ -4228,7 +4236,7 @@ function createBatchBox(batch) {
         <button class="btn-send" type="button" title="Send for Approval" aria-label="Send for Approval" data-tooltip="Send for Approval">
           <img src="./assets/img/check.png" alt="" />
         </button>
-        <button class="btn-delete" data-batch-id="${batch.batch_id}" title="Delete Batch">🗑️</button>
+        ${canDelete ? `<button class="btn-delete" data-batch-id="${batch.batch_id}" title="Delete Batch">🗑️</button>` : ''}
       </div>
     </div>
     <div class="batch-candidate-head" aria-hidden="true">
@@ -4236,7 +4244,7 @@ function createBatchBox(batch) {
       <span class="batch-candidate-head__country">Country</span>
       <span class="batch-candidate-head__salary">Salary</span>
       <span class="batch-candidate-head__status">Status</span>
-      <span class="batch-candidate-head__action">Action</span>
+      <span class="batch-candidate-head__action">${canDelete ? 'Action' : ''}</span>
     </div>
     <div class="batch-candidates"></div>
   `;
@@ -4259,7 +4267,7 @@ function createBatchBox(batch) {
 
 
   box.querySelector('.btn-send').addEventListener('click', () => openApprovalPopup(batch.batch_id));
-  box.querySelector('.btn-delete').addEventListener('click', async (e) => {
+  box.querySelector('.btn-delete')?.addEventListener('click', async (e) => {
     const confirmed = confirm('⚠️ Are you sure you want to delete this batch?');
     if (!confirmed) return;
     await deleteBatch(e.currentTarget.getAttribute('data-batch-id'));
@@ -4408,13 +4416,17 @@ function createCandidateCard(c, batchId) {
   });
 
   const trash = cardElement.querySelector('.delete-candidate-btn');
-  trash.addEventListener('click', async (event) => {
-    event.preventDefault();
-    event.stopPropagation();
-    const confirmed = confirm(`⚠️ Remove ${c.name} from this batch?`);
-    if (!confirmed) return;
-    await removeCandidateFromBatch(c.candidate_id, batchId);
-  });
+  if (trash && !canDeleteInBatches()) {
+    trash.remove();
+  } else if (trash) {
+    trash.addEventListener('click', async (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      const confirmed = confirm(`⚠️ Remove ${c.name} from this batch?`);
+      if (!confirmed) return;
+      await removeCandidateFromBatch(c.candidate_id, batchId);
+    });
+  }
 
   return cardElement;
 }
@@ -4489,8 +4501,14 @@ async function updateCandidateStatus(candidateId, batchId, newStatus) {
 
 async function deleteBatch(batchId) {
   try {
-    const res = await fetch(`https://7m6mw95m8y.us-east-2.awsapprunner.com/batches/${batchId}`, { method: 'DELETE' });
-    if (res.ok) {
+    // El backend sólo deja borrar a la lista de PIPELINE_DELETE_WHITELIST (por X-User-Email).
+    const res = await fetch(`${API_BASE}/batches/${batchId}`, {
+      method: 'DELETE',
+      headers: { 'X-User-Email': currentUserEmail() }
+    });
+    if (res.status === 403) {
+      alert('🚫 You do not have permission to delete batches.');
+    } else if (res.ok) {
       alert('✅ Batch deleted successfully');
       await reloadBatchCandidates();
     } else {
@@ -4504,13 +4522,15 @@ async function deleteBatch(batchId) {
 
 async function removeCandidateFromBatch(candidateId, batchId) {
   try {
-    const res = await fetch('https://7m6mw95m8y.us-east-2.awsapprunner.com/candidates_batches', {
+    const res = await fetch(`${API_BASE}/candidates_batches`, {
       method: 'DELETE',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', 'X-User-Email': currentUserEmail() },
       body: JSON.stringify({ candidate_id: candidateId, batch_id: batchId })
     });
 
-    if (res.ok) {
+    if (res.status === 403) {
+      alert('🚫 You do not have permission to remove candidates from a batch.');
+    } else if (res.ok) {
       showFriendlyPopup('✅ Candidate removed from batch');
       await reloadBatchCandidates();
     } else {
