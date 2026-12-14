@@ -3348,7 +3348,10 @@
           const compKey = compKeyFor(chartKey, readOverridesFor(el));
           let rows = lastFetchedRows.get(compKey) || [];
           if (filterField && filterValue) {
-            rows = rows.filter(r => String(r[filterField] ?? '').trim() === filterValue);
+            // Varios filtros a la vez: campos y valores separados por '|', en el mismo orden.
+            const fields = filterField.split('|');
+            const values = filterValue.split('|');
+            rows = rows.filter(r => fields.every((f, i) => String(r[f] ?? '').trim() === (values[i] ?? '')));
           }
           renderBinding(el, rows);
         });

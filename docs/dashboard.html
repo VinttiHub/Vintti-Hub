@@ -7728,7 +7728,7 @@
           <header class="kpi-drawer__head">
             <span class="kpi-drawer__eyebrow">Operations excellence · Funnel</span>
             <h3 class="kpi-drawer__title">Conversion rates · <span data-window-label>30d</span></h3>
-            <p class="kpi-drawer__sub">Las 3 conversiones del funnel comercial, todas en el período (<span data-window-label>30d</span>).</p>
+            <p class="kpi-drawer__sub">Las conversiones del funnel comercial (SQL → Close Win también abierto en Sales y Mkt), todas en el período (<span data-window-label>30d</span>).</p>
             <button type="button" class="kpi-drawer__close" data-kpi-drawer-close aria-label="Cerrar">×</button>
           </header>
           <div class="kpi-drawer__body" data-funnel-detail-root="conversion-rates">
@@ -7753,6 +7753,52 @@
                      data-chart="sa_table_sql_to_clientwin_30d_detail" data-bind="dtable"
                      data-cols="close_date|Última close|raw,nda_date|NDA firmado|raw,channel|Canal|raw,client_name|Cliente|raw,opps|Opps|int,estado|Estado|raw"
                      data-empty-text="Sin clientes cerrados (M+B) en la ventana."></div>
+              </div>
+            </section>
+            <section class="kpi-drawer__section">
+              <h4 class="kpi-drawer__section-title">1a · SQL → Close Win · Sales <span class="card__title-qual">(= barra Sales de la card azul de Sales)</span></h4>
+              <div class="kpi-drawer__stats kpi-drawer__stats--three">
+                <button type="button" class="kpi-drawer__stat is-clickable" data-funnel-detail-toggle="conv-block-1-sales" data-detail-filter-field="channel" data-detail-filter-value="Sales">
+                  <span class="kpi-drawer__stat__label">Conversion</span>
+                  <span class="kpi-drawer__stat__value" data-chart="sa_kpi_sql_to_clientwin_30d" data-bind="text" data-field="sales_pct" data-reduce="first" data-fmt="percent">—</span>
+                </button>
+                <button type="button" class="kpi-drawer__stat is-clickable" data-funnel-detail-toggle="conv-block-1-sales" data-detail-filter-field="channel|estado" data-detail-filter-value="Sales|Close Win">
+                  <span class="kpi-drawer__stat__label">CW</span>
+                  <span class="kpi-drawer__stat__value" data-chart="sa_kpi_sql_to_clientwin_30d" data-bind="text" data-field="sales_win" data-reduce="first" data-fmt="int">—</span>
+                </button>
+                <button type="button" class="kpi-drawer__stat is-clickable" data-funnel-detail-toggle="conv-block-1-sales" data-detail-filter-field="channel" data-detail-filter-value="Sales">
+                  <span class="kpi-drawer__stat__label">Closed</span>
+                  <span class="kpi-drawer__stat__value" data-chart="sa_kpi_sql_to_clientwin_30d" data-bind="text" data-field="sales_sql" data-reduce="first" data-fmt="int">—</span>
+                </button>
+              </div>
+              <div class="funnel-detail" data-funnel-detail-panel="conv-block-1-sales" hidden>
+                <div class="dtable-wrap"
+                     data-chart="sa_table_sql_to_clientwin_30d_detail" data-bind="dtable"
+                     data-cols="close_date|Última close|raw,nda_date|NDA firmado|raw,channel|Canal|raw,client_name|Cliente|raw,opps|Opps|int,estado|Estado|raw"
+                     data-empty-text="Sin clientes cerrados de Sales (M+B) en la ventana."></div>
+              </div>
+            </section>
+            <section class="kpi-drawer__section">
+              <h4 class="kpi-drawer__section-title">1b · SQL → Close Win · Mkt <span class="card__title-qual">(= barra Mkt de la card azul de Sales)</span></h4>
+              <div class="kpi-drawer__stats kpi-drawer__stats--three">
+                <button type="button" class="kpi-drawer__stat is-clickable" data-funnel-detail-toggle="conv-block-1-mkt" data-detail-filter-field="channel" data-detail-filter-value="Marketing">
+                  <span class="kpi-drawer__stat__label">Conversion</span>
+                  <span class="kpi-drawer__stat__value" data-chart="sa_kpi_sql_to_clientwin_30d" data-bind="text" data-field="mkt_pct" data-reduce="first" data-fmt="percent">—</span>
+                </button>
+                <button type="button" class="kpi-drawer__stat is-clickable" data-funnel-detail-toggle="conv-block-1-mkt" data-detail-filter-field="channel|estado" data-detail-filter-value="Marketing|Close Win">
+                  <span class="kpi-drawer__stat__label">CW</span>
+                  <span class="kpi-drawer__stat__value" data-chart="sa_kpi_sql_to_clientwin_30d" data-bind="text" data-field="mkt_win" data-reduce="first" data-fmt="int">—</span>
+                </button>
+                <button type="button" class="kpi-drawer__stat is-clickable" data-funnel-detail-toggle="conv-block-1-mkt" data-detail-filter-field="channel" data-detail-filter-value="Marketing">
+                  <span class="kpi-drawer__stat__label">Closed</span>
+                  <span class="kpi-drawer__stat__value" data-chart="sa_kpi_sql_to_clientwin_30d" data-bind="text" data-field="mkt_sql" data-reduce="first" data-fmt="int">—</span>
+                </button>
+              </div>
+              <div class="funnel-detail" data-funnel-detail-panel="conv-block-1-mkt" hidden>
+                <div class="dtable-wrap"
+                     data-chart="sa_table_sql_to_clientwin_30d_detail" data-bind="dtable"
+                     data-cols="close_date|Última close|raw,nda_date|NDA firmado|raw,channel|Canal|raw,client_name|Cliente|raw,opps|Opps|int,estado|Estado|raw"
+                     data-empty-text="Sin clientes cerrados de Mkt (M+B) en la ventana."></div>
               </div>
             </section>
             <section class="kpi-drawer__section">
@@ -11219,7 +11265,7 @@
     </div>
 </div>
 
-<script src="./assets/js/dashboards/control-dashboard.js?v=166" defer></script>
+<script src="./assets/js/dashboards/control-dashboard.js?v=167" defer></script>
   <script src="./assets/js/apriora-notifier.js?v=20260723-1" defer></script>
 </body>
 </html>
