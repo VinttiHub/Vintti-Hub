@@ -687,6 +687,7 @@ PANELS = {
 # Ese respaldo (sin Scheduled By) corre sólo para OUTBOUND (owner, 2026-12-10): Origin =
 # Outbound o Conversion Channel «Outbound…». Un Website Organic de la empresa de una BDR no se
 # le pide (antes: 56 de 58 avisos eran de MKT y Manuela les cargó Scheduled By por error).
+# Lo mismo en negocios (2026-12-15): `_deal_gap` sin a quién atribuirlo no avisa.
 GAPS_SINCE = date(2026, 1, 1)  # el YTD de los paneles
 GAP_METRICS = {"intro": "Intro call", "sql": "SQL", "lq": "Lead Quality", "association": "Empresa del negocio"}
 _CONTACT_GAP_FIELDS = ("scheduled_by", "meeting_datetime", "date_of_meeting_scheduled", "mql_ae_lost_reason")
@@ -872,6 +873,11 @@ def _deal_gap(r: dict, ranges: dict, positions: dict, bdrs: set[str]) -> dict | 
         return None
     # Sin Scheduled By, la BDR dueña de la empresa sólo si algún contacto es outbound (_is_outbound).
     who = r.get("scheduled_by") or (r["company_owner"] if r.get("has_outbound") and r.get("company_owner") in bdrs else None)
+    # Sin BDR (inbound de MKT / referral / AM) o de un excluido no se avisa: sqls_by_bdr exige
+    # Scheduled By fuera de EXCLUDED_SCHEDULERS, así que cargar la SQL Date no lo haría contar
+    # (2026-12-15: 12 negocios «Sin BDR» en la bandeja, ninguno de una ex-BDR).
+    if not who or who in EXCLUDED_SCHEDULERS:
+        return None
     return {"metric": "sql", "date": day, "attributed_to": who, "missing": ["sql_date"],
             "suggestion": {"key": "sql_date", "value": suggestion} if suggestion else None}
 

@@ -545,7 +545,11 @@ Código en `backend/prospecting/` (`constants.py`, `store.py`, `workflows.py`) +
   - **SQL**: contacto con negocio con SQL Date → exige Scheduled By y Meeting.
   - **SQL del negocio** (sólo staff): negocio en SQL … Closed Win, o Closed Lost que pasó por ahí
     (`stage_dates`), sin SQL Date. La posición de la etapa sale de `prospect_deal_stages.position`.
-    Se sugiere la primera entrada a esas etapas y la persona la aplica con un click.
+    Se sugiere la primera entrada a esas etapas y la persona la aplica con un click. **Sin BDR no
+    se avisa (2026-12-15)**: si `_deal_gap` no encuentra a quién atribuirlo (o es de
+    `EXCLUDED_SCHEDULERS`) devuelve None, porque sin Scheduled By nunca contaría. Antes salía
+    «Sin BDR» igual: 12 negocios de referral / website organic / AI con contactos de Lara o
+    Mariano, ninguno de una ex-BDR. Las atribuidas a ex-BDRs se quedan (decisión de la owner).
   - **Lead Quality**: con MQL (AE) Lost Reason → exige Scheduled By y Meeting. Si es Closed Lost
     con reunión y sin SQL → exige el motivo.
   **Atribución** (decisión de la owner): Scheduled By; si falta, el owner del contacto y si no, el PO
