@@ -11,6 +11,8 @@ barra, la celda y el detalle salen de las mismas filas.
     Channel** de la cuenta (no del Origin): «Outbound…» = Sales, canales de marketing = MKT, el
     resto (Referral, Import, NA, Other, vacío) = Otros. (La 1ª versión leía Prospecting; la owner
     pidió la fuente del dashboard: Prospecting daba 239 SQLs en 2026 contra 217 de `account`.)
+    Si la cuenta tiene negocio en Prospecting, el canal y la SQL Date (desde el corte) salen del
+    negocio, porque la cuenta guarda los del día en que se creó (ver `_sql_rows`).
   - AM: la regla de la card «New opportunities by AM» (`datasets/new_opps_am_detail.py`).
     Si cambia una de las dos reglas de origen, revisar ésta.
 """
@@ -95,21 +97,63 @@ def _am_rows(cur, date_from: date, date_to: date) -> list:
 
 
 def _sql_rows(cur, date_from: date, date_to: date) -> list:
-    """Cuentas del CRM con SQL en el rango: la fuente de la pestaña Sales del dashboard."""
+    """Cuentas del CRM con SQL en el rango: la fuente de la pestaña Sales del dashboard.
+
+    La cuenta guarda el canal y la SQL Date del momento en que se creó (y la SQL Date sólo se
+    escribe si estaba vacía), así que si después corrigen el canal o mueven la reunión en el
+    negocio de Prospecting, la cuenta queda vieja (caso The Type Founders, 2026-12-15: cuenta
+    Website Organic / 3-dic, negocio Outbound / 9-dic). Por eso, si la cuenta tiene negocio:
+      - canal = Conversion Channel del contacto del negocio, si no el del negocio, si no el de la cuenta;
+      - fecha = si el ancla de la cuenta es desde el corte, la mínima SQL Date (desde el corte) de
+        sus negocios (misma regla que `_mkt_sql_anchor.py`). Antes del corte no cambia nada.
+    """
     cur.execute(
         f"""
-        SELECT a.account_id,
-               COALESCE(a.client_name, '')                                      AS client_name,
-               TRIM(CONCAT_WS(' ', NULLIF(a.name, ''), NULLIF(a.surname, '')))  AS contact,
-               COALESCE(NULLIF(TRIM(a.mail), ''), '')                           AS email,
-               NULLIF(TRIM(a.conversion_channel), '')                           AS channel,
-               COALESCE(NULLIF(TRIM(a.account_status), ''), '')                 AS stage,
-               LOWER(NULLIF(TRIM(a.account_manager), ''))                       AS seller,
-               {SQL_ANCHOR}                                                     AS sql_d
-          FROM account a
-         WHERE {SQL_ANCHOR} BETWEEN %s AND %s
-           AND COALESCE(a.vintti_internal, FALSE) = FALSE
-         ORDER BY sql_d, a.client_name
+        WITH acc AS (
+            SELECT a.*, {SQL_ANCHOR} AS anchor
+              FROM account a
+             WHERE {SQL_ANCHOR} IS NOT NULL
+               AND COALESCE(a.vintti_internal, FALSE) = FALSE
+        ),
+        deal_sql AS (
+            SELECT d.account_id, MIN(NULLIF(d.props->>'sql_date', '')::date) AS sql_d
+              FROM prospect_deals d
+             WHERE d.account_id IS NOT NULL AND NOT d.is_dummy
+               AND NULLIF(d.props->>'sql_date', '')::date >= DATE '{SQL_CUTOVER}'
+             GROUP BY d.account_id
+        ),
+        fixed AS (
+            SELECT acc.*,
+                   CASE WHEN acc.anchor >= DATE '{SQL_CUTOVER}' AND ds.sql_d IS NOT NULL
+                        THEN ds.sql_d ELSE acc.anchor END AS sql_d
+              FROM acc
+              LEFT JOIN deal_sql ds ON ds.account_id = acc.account_id
+        )
+        SELECT f.account_id,
+               COALESCE(f.client_name, '')                                      AS client_name,
+               TRIM(CONCAT_WS(' ', NULLIF(f.name, ''), NULLIF(f.surname, '')))  AS contact,
+               COALESCE(NULLIF(TRIM(f.mail), ''), '')                           AS email,
+               COALESCE(pd.channel, NULLIF(TRIM(f.conversion_channel), ''))     AS channel,
+               COALESCE(NULLIF(TRIM(f.account_status), ''), '')                 AS stage,
+               LOWER(NULLIF(TRIM(f.account_manager), ''))                       AS seller,
+               f.sql_d
+          FROM fixed f
+          LEFT JOIN LATERAL (
+              SELECT COALESCE(NULLIF(TRIM(ct.props->>'conversion_channel'), ''),
+                              NULLIF(TRIM(d.props->>'conversion_channel'), '')) AS channel
+                FROM prospect_deals d
+                LEFT JOIN LATERAL (
+                    SELECT c.props FROM prospect_deal_contacts dc
+                      JOIN prospect_contacts c ON c.id = dc.contact_id AND NOT c.is_dummy
+                     WHERE dc.deal_id = d.id
+                     ORDER BY c.id LIMIT 1
+                ) ct ON TRUE
+               WHERE d.account_id = f.account_id AND NOT d.is_dummy
+               ORDER BY NULLIF(d.props->>'sql_date', '')::date NULLS LAST, d.id DESC
+               LIMIT 1
+          ) pd ON TRUE
+         WHERE f.sql_d BETWEEN %s AND %s
+         ORDER BY f.sql_d, f.client_name
         """,
         (date_from, date_to),
     )

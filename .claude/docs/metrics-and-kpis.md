@@ -251,6 +251,13 @@ oculta en esa sub-pestaña todo lo demás del channel (pill Window, OKRs, seccio
   Other, vacío) = Otros (fila aparte). «Igual que SQLs by BDR» era **sólo el formato visual**: la
   1ª versión leía Prospecting y no cuadraba (2026: 239 SQLs en Prospecting vs 217 en `account`;
   ~20 SQLs de Prospecting no tienen cuenta en el Hub).
+- **Cuenta con negocio en Prospecting**: canal y SQL Date salen del negocio. La cuenta guarda los
+  del día en que se creó (`deal_to_hub.py::account_payload`; la SQL Date sólo se escribe si estaba
+  vacía), así que queda vieja si después corrigen el canal o mueven la reunión. Canal = contacto
+  del negocio › negocio › cuenta; fecha = si el ancla de la cuenta es desde el corte, la mínima
+  SQL Date (desde el corte) de sus negocios. Caso que lo destapó (2026-12-15): The Type Founders,
+  cuenta Website Organic / 3-dic vs negocio Outbound / 9-dic. 7 cuentas de 2026 difieren; la tabla
+  `account` sigue con el dato viejo para el resto de las cards (arreglo de raíz pendiente).
 - **AM** = regla de `new_opps_am_detail.py` (opps New de `am_history()`, sin internal ni Closed
   Lost, fecha `COALESCE(nda, close)`). Si cambia esa card o `_sql_anchor.py`, revisar ésta.
 - Frecuencias: Mensual / Semanal / Últimos 30 días (fija Desde = hoy−29 y barras por día; al
