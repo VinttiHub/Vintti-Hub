@@ -119,6 +119,22 @@ def _locked_keys(obj: str) -> set:
 # Opciones que el código compara por texto: no se editan.
 _OPTIONS_LOCKED = {("company", "prospecting_status")}
 
+# Una bloqueada de texto puede pasar a desplegable y volver (2026-12-15): el valor guardado
+# sigue siendo el mismo string. Menos las de identidad / ids, que no tienen sentido como lista.
+_TYPE_FIXED = {
+    ("company", "name"), ("company", "hubspot_company_id"),
+    ("contact", "first_name"), ("contact", "last_name"), ("contact", "company_name"),
+    ("deal", "name"), ("deal", "company_name_deal"), ("deal", "candidate_dni"),
+    ("deal", "candidate_address"), ("deal", "deep_dive_recording"), ("deal", "intro_call_recording"),
+}
+_LOCKED_SWITCH_TYPES = {"text", "longtext", "enum"}
+
+
+def _type_switchable(obj: str, key: str, base: dict | None) -> bool:
+    """¿Una bloqueada puede cambiar entre texto y desplegable? Sólo las de fábrica de texto."""
+    return (base is not None and base["type"] in ("text", "longtext")
+            and (obj, key) not in _TYPE_FIXED)
+
 
 # --------------------------------------------------------------------------- #
 # Construcción del catálogo
@@ -130,6 +146,7 @@ def _rows(cur) -> list[dict]:
 
 def _build(obj: str, rows: list[dict]) -> list[dict]:
     mine = {r["key"]: r for r in rows if r["object"] == obj}
+    locked = _locked_keys(obj)
     order = []
     for i, base in enumerate(_BASE[obj]):
         f = copy.deepcopy(base)
@@ -144,6 +161,10 @@ def _build(obj: str, rows: list[dict]) -> list[dict]:
             if r["options"] is not None and f["type"] in ("enum", "multi"):
                 f["options"] = list(r["options"])
                 f["options_locked"] = True  # deals.field_defs: gana sobre las de HubSpot
+            if f["type"] == "enum" and base["type"] != "enum" and f["key"] in locked:
+                # De sistema pasada a desplegable: HubSpot, Calendly, Clay, prop_sync y workflows
+                # guardan lo que llegue; sólo lo manual se limita a la lista.
+                f["loose_options"] = True
             if r["group_name"] and obj != "company":
                 f["group"] = r["group_name"]
             if r["required"]:
@@ -155,6 +176,7 @@ def _build(obj: str, rows: list[dict]) -> list[dict]:
         if f["type"] not in ("enum", "multi"):
             f.pop("options", None)
             f.pop("options_locked", None)
+            f.pop("loose_options", None)
         pos = r["position"] if r and r["position"] is not None else i * 10
         order.append((pos, i, f))
     n = len(_BASE[obj])
@@ -264,6 +286,7 @@ def editor_list(cur) -> dict:
             g["factory"] = base is not None
             g["factory_type"] = base["type"] if base else None
             g["locked"] = f["key"] in locked
+            g["type_switchable"] = g["locked"] and _type_switchable(obj, f["key"], base)
             g["options_locked"] = (obj, f["key"]) in _OPTIONS_LOCKED
             g["hubspot_name"] = (f.get("hubspot") or [None])[0] if obj == "deal" else None
             rows.append(g)
@@ -282,7 +305,7 @@ def _is_col(obj: str, f: dict) -> bool:
     return obj == "company" and f.get("storage") != "props"
 
 
-def value_counts(cur, obj: str, key: str, limit: int = 300) -> list[dict]:
+def value_counts(cur, obj: str, key: str, limit: int = 2000) -> list[dict]:
     """Valores distintos cargados (sin dummies) y cuántos registros tiene cada uno."""
     f = _field(obj, key)
     if not f:
@@ -470,7 +493,8 @@ def update(cur, obj: str, key: str, data: dict, actor: str) -> dict:
             raise PropertyError("Tipo inválido.")
         if base is not None:
             if locked:
-                raise PropertyError("Esta propiedad la usa el sistema: no se le puede cambiar el tipo.")
+                if not _type_switchable(obj, key, base) or new_type not in _LOCKED_SWITCH_TYPES:
+                    raise PropertyError("Esta propiedad la usa el sistema: sólo puede pasar entre texto y desplegable.")
             ok = {base["type"], "text", "longtext", "enum"} if base["type"] in _TEXTUAL else {base["type"]}
             if not _is_col(obj, f) and base["type"] in _TEXTUAL | {"multi"}:
                 ok |= {"multi"}

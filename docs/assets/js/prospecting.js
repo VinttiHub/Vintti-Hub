@@ -2189,8 +2189,13 @@
             : '<div class="pr-filter__input pr-owner-locked" title="' + esc(OWNER_LOCK_TIP) + '"><i class="fa-solid fa-lock"></i> ' + esc(c.prospecting_owner_email ? ownerName(c.prospecting_owner_email) : "—") + "</div>") +
           f("prospecting_start_date", "Prospecting Start Date",
             '<input type="date" class="pr-filter__input" data-edit="prospecting_start_date" value="' + esc((c.prospecting_start_date || "").slice(0, 10)) + '">') +
-          f("week_label", "Week",
-            '<input class="pr-filter__input" data-edit="week_label" placeholder="Semana 40" value="' + esc(c.week_label || "") + '">') +
+          f("week_label", "Week", (function () {
+            // Desplegable si en Configuración → Propiedades la pasaron a lista (2026-12-15).
+            var wk = companyFieldOf("week_label");
+            return wk.type === "enum" && (wk.options || []).length
+              ? '<select class="pr-filter__input" data-edit="week_label">' + optionsHtml(withCurrent(wk.options, c.week_label), c.week_label || "", "—") + "</select>"
+              : '<input class="pr-filter__input" data-edit="week_label" placeholder="Semana 40" value="' + esc(c.week_label || "") + '">';
+          })()) +
         "</div></section>" +
         // Lead Source + las propiedades creadas en Configuración → Propiedades, editables.
         (function () {

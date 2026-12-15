@@ -151,7 +151,11 @@
   function allowedTypes(f) {
     var all = ((CAT && CAT.types) || []).map(function (t) { return t.value; });
     if (!f) return all;
-    if (f.locked) return [f.type];
+    if (f.locked) {
+      // De sistema: sólo texto ↔ desplegable (el valor sigue siendo el mismo string).
+      if (!f.type_switchable) return [f.type];
+      return all.filter(function (t) { return ["text", "longtext", "enum"].indexOf(t) !== -1 || t === f.type; });
+    }
     if (f.factory) {
       var base = f.factory_type;
       if (TEXTUAL.indexOf(base) === -1) return [base];
@@ -177,7 +181,8 @@
     ed.innerHTML = '<div class="pr-modal__card pr-bulkedit pp-edit__card" role="dialog" aria-modal="true">' +
       "<h3>" + (isNew ? "Nueva propiedad · " + OBJ_LABELS[obj] : esc(f.label)) + "</h3>" +
       (f ? '<p class="pr-note">Clave interna: <code>' + esc(f.key) + "</code>" +
-        (f.locked ? " · la usa el sistema: no se oculta ni cambia de tipo" : "") + "</p>" : "") +
+        (f.locked ? (f.type_switchable ? " · la usa el sistema: no se oculta; el tipo sólo pasa entre texto y desplegable"
+          : " · la usa el sistema: no se oculta ni cambia de tipo") : "") + "</p>" : "") +
       '<label class="pr-filter"><span class="pr-filter__label">Nombre *</span><input type="text" class="pr-filter__input" id="ppLabel" value="' + esc(f ? f.label : "") + '" autocomplete="off"></label>' +
       '<label class="pr-filter"><span class="pr-filter__label">Descripción</span><input type="text" class="pr-filter__input" id="ppDesc" value="' + esc(f && f.description || "") + '" autocomplete="off" placeholder="Opcional: se ve al pasar el mouse"></label>' +
       '<label class="pr-filter"><span class="pr-filter__label">Tipo</span><select class="pr-filter__input" id="ppType"' + (types.length < 2 ? " disabled" : "") + ">" +
@@ -220,8 +225,12 @@
       var inList = {};
       opts.forEach(function (o) { inList[norm(o.text)] = true; });
       var loose = Object.keys(counts).filter(function (v) { return !inList[norm(v)] && !opts.some(function (o) { return o.orig === v; }); });
-      el.innerHTML = '<div class="pp-opts__head"><span class="pr-filter__label">Opciones</span>' +
-        (f ? '<button type="button" class="pr-wf-link" data-ed="load"><i class="fa-solid fa-database"></i> Traer valores cargados</button>' : "") + "</div>" +
+      el.innerHTML = '<div class="pp-opts__head"><span class="pr-filter__label">Opciones <span class="pp-key">(' + opts.length + ")</span></span>" +
+        '<span class="pp-opts__tools"><button type="button" class="pr-wf-link" data-ed="paste"><i class="fa-solid fa-paste"></i> Pegar varias</button>' +
+        (f ? '<button type="button" class="pr-wf-link" data-ed="load"><i class="fa-solid fa-database"></i> Traer valores cargados</button>' : "") + "</span></div>" +
+        '<div class="pp-paste" id="ppPaste" hidden><textarea class="pr-filter__input pp-paste__ta" id="ppPasteTa" rows="6" placeholder="Una opción por línea"></textarea>' +
+        '<div class="pp-paste__foot"><button type="button" class="pr-btn pp-mini" data-ed="paste-cancel">Cancelar</button>' +
+        '<button type="button" class="pr-btn pr-btn--primary pp-mini" data-ed="paste-add"><i class="fa-solid fa-plus"></i> Agregar</button></div></div>' +
         '<p class="pr-note">Cambiar el texto de una opción renombra ese valor en todos los registros. Poner el mismo texto que otra las unifica. Quitar una opción no borra los valores ya cargados.</p>' +
         '<ol class="pp-opts__list">' + opts.map(function (o, i) {
           var c = o.orig != null && counts[o.orig] != null ? counts[o.orig] : null;
@@ -260,6 +269,16 @@
     renderOpts();
     if (f && isList()) loadValues(false);
 
+    ed.addEventListener("keydown", function (e) {
+      // Enter en una opción: agrega otra debajo (cargar muchas sin el mouse).
+      var i = e.target.getAttribute && e.target.getAttribute("data-opt");
+      if (i == null || e.key !== "Enter") return;
+      e.preventDefault();
+      opts.splice(Number(i) + 1, 0, { text: "", orig: null });
+      renderOpts();
+      var next = ed.querySelector('[data-opt="' + (Number(i) + 1) + '"]');
+      if (next) next.focus();
+    });
     ed.addEventListener("input", function (e) {
       var i = e.target.getAttribute && e.target.getAttribute("data-opt");
       if (i != null) opts[Number(i)].text = e.target.value;
@@ -291,6 +310,22 @@
         return;
       }
       if (what === "load") return loadValues(true);
+      if (what === "paste") { $e("ppPaste").hidden = false; $e("ppPasteTa").focus(); return; }
+      if (what === "paste-cancel") { $e("ppPaste").hidden = true; return; }
+      if (what === "paste-add") {
+        // Una por línea (o separadas por tab, como al copiar de una planilla); sin repetir.
+        var have = {};
+        opts.forEach(function (o) { if ((o.text || "").trim()) have[norm(o.text.trim())] = true; });
+        opts = opts.filter(function (o) { return (o.text || "").trim() || o.orig != null; });
+        $e("ppPasteTa").value.split(/[\r\n\t]+/).forEach(function (line) {
+          var t = line.trim();
+          if (!t || have[norm(t)]) return;
+          have[norm(t)] = true;
+          opts.push({ text: t, orig: null });
+        });
+        renderOpts();
+        return;
+      }
       if (what === "delete") return doDelete();
       if (what === "save") return doSave(b);
     });

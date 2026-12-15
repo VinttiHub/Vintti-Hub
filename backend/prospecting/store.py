@@ -1548,8 +1548,10 @@ def options(cur) -> dict:
 _EMAIL_OK = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 
-def clean_contact_value(field: dict, v):
-    """Valor tipado de una propiedad de contacto. Levanta ValueError si no sirve."""
+def clean_contact_value(field: dict, v, strict: bool = True):
+    """Valor tipado de una propiedad de contacto. Levanta ValueError si no sirve.
+    `strict=False` (HubSpot, Calendly, Clay, prop_sync, workflows): en una propiedad de sistema
+    pasada a desplegable (`loose_options`), un valor fuera de la lista se guarda igual."""
     from prospecting.rules import parse_datetime, parse_number  # evita import circular
 
     ty = field["type"]
@@ -1593,7 +1595,7 @@ def clean_contact_value(field: dict, v):
         if not _EMAIL_OK.match(s):
             raise ValueError(f"{label}: mail inválido.")
         return s
-    if ty == "enum" and s not in (field.get("options") or []):
+    if ty == "enum" and s not in (field.get("options") or []) and (strict or not field.get("loose_options")):
         raise ValueError(f"{label}: «{s}» no está en la lista.")
     return s
 
@@ -1663,7 +1665,7 @@ def _check_duplicate_email(cur, email: str | None, exclude_id: int | None = None
         raise ValueError(f"Ya existe un contacto con el mail {email} (en {dup['company']}).")
 
 
-def _split_contact_data(data: dict) -> tuple[dict, dict]:
+def _split_contact_data(data: dict, strict: bool = True) -> tuple[dict, dict]:
     """(columnas, props) ya validados. Ignora claves que no son del catálogo."""
     from prospecting.contact_fields import CONTACT_FIELDS_BY_KEY
 
@@ -1672,7 +1674,7 @@ def _split_contact_data(data: dict) -> tuple[dict, dict]:
         f = CONTACT_FIELDS_BY_KEY.get(k)
         if not f:
             continue
-        val = clean_contact_value(f, v)
+        val = clean_contact_value(f, v, strict)
         (cols if f["storage"] == "col" else props)[k] = val
     return cols, props
 
@@ -1688,7 +1690,7 @@ def create_contact(cur, company_id: int | None, data: dict, actor: str | None, s
             raise LookupError("company")
     else:
         comp = {"is_dummy": bool(is_dummy)}
-    cols, props = _split_contact_data(data)
+    cols, props = _split_contact_data(data, strict=(source == "user"))
     _check_duplicate_email(cur, cols.get("email"))
     first = False
     if company_id is not None:
@@ -1720,7 +1722,7 @@ def update_contact(cur, contact_id: int, patch: dict, actor: str | None, source:
     if raw is None:
         return None
     before = _flatten_contact(raw)
-    cols, props = _split_contact_data(patch)
+    cols, props = _split_contact_data(patch, strict=(source == "user"))
     if "email" in cols:
         _check_duplicate_email(cur, cols["email"], exclude_id=contact_id)
     changes = []

@@ -689,7 +689,15 @@ Código en `backend/prospecting/` (`constants.py`, `store.py`, `workflows.py`) +
   - **Las de fábrica no se borran, se ocultan** (siguen en el catálogo con `hidden`, así los workflows
     que las usan siguen validando). Las que el código usa a mano (`properties._locked_keys()`: BDR_FIELDS,
     `prop_sync.LINKS`, `PREFILL`, `STAGE_FORMS`, `REQUIRED_ON_QUALIFIED`, columnas…) no se ocultan ni
-    cambian de tipo; las opciones de `prospecting_status` no se editan. Una nueva se borra (archiva) sólo
+    cambian de tipo; las opciones de `prospecting_status` no se editan. **Excepción (2026-12-15)**:
+    una bloqueada de fábrica de texto (`_type_switchable()`, menos las de identidad de `_TYPE_FIXED`)
+    puede pasar texto ↔ desplegable (nunca a `multi`): el valor sigue siendo el mismo string. Si queda
+    como desplegable se marca `loose_options`: `clean_contact_value(strict=False)` (HubSpot, Calendly,
+    `prop_sync`, PREFILL, y `update/create_contact` / `update/create_deal` con `source != "user"`)
+    guarda igual un valor fuera de la lista; sólo lo manual se limita. Semana (`week_label`) está
+    escrita a mano en el drawer (`prospecting.js`) y en la ficha (`prospecting-company.js`): ahí se
+    lee el tipo del catálogo para mostrar el select. «Traer valores cargados» trae hasta 2000 valores
+    distintos y las opciones se pueden pegar en bloque («Pegar varias», una por línea). Una nueva se borra (archiva) sólo
     si ningún workflow ni vista guardada la nombra (`usages()`, 409). Claves nuevas: slug único entre los
     tres objetos, fijo aunque se renombre.
   - En el front: columnas de empresa por catálogo (`syncCompanyColumns()` en `prospecting.js`; las nuevas

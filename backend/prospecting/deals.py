@@ -547,14 +547,14 @@ def contact_deals(cur, contact_id: int) -> list[dict]:
 # --------------------------------------------------------------------------- #
 # Escritura
 # --------------------------------------------------------------------------- #
-def _split(cur, data: dict) -> tuple[dict, dict]:
+def _split(cur, data: dict, strict: bool = True) -> tuple[dict, dict]:
     defs = defs_by_key(cur)
     cols, props = {}, {}
     for k, v in (data or {}).items():
         f = defs.get(k)
         if not f:
             continue
-        val = store.clean_contact_value(f, v)
+        val = store.clean_contact_value(f, v, strict)
         if k == "name" and not val:
             raise ValueError("El negocio necesita un nombre.")
         (cols if f["storage"] == "col" else props)[k] = val
@@ -640,7 +640,7 @@ def create_deal(cur, data: dict, actor: str | None, source: str = "user", is_dum
         is_dummy = is_dummy or comp["is_dummy"]
         if not data.get("name"):
             data["name"] = comp["name"]
-    cols, props = _split(cur, data)
+    cols, props = _split(cur, data, strict=(source == "user"))
     if not cols.get("name"):
         raise ValueError("El negocio necesita un nombre.")
     if check_required:
@@ -681,7 +681,7 @@ def update_deal(cur, deal_id: int, patch: dict, actor: str | None, source: str =
     if raw is None:
         raise LookupError("deal")
     before = _flatten(raw)
-    cols, props = _split(cur, patch)
+    cols, props = _split(cur, patch, strict=(source == "user"))
     changes = [{"field": k, "old": before.get(k), "new": v} for k, v in {**cols, **props}.items()
                if _same(before.get(k)) != _same(v)]
     if changes:
@@ -785,7 +785,7 @@ def _prefill_value(f: dict, company: dict, contact: dict):
         if v in (None, ""):
             continue
         try:
-            v = store.clean_contact_value(f, v)
+            v = store.clean_contact_value(f, v, strict=False)
         except ValueError:
             continue  # p. ej. una industria de Clay que no está en la lista de HubSpot
         if v not in (None, ""):
@@ -848,7 +848,7 @@ def fill_related(cur, deal_id: int, values: dict, actor: str | None) -> list[tup
                     continue
                 val = [v] if f["type"] == "multi" else v
                 try:
-                    store.clean_contact_value(f, val)
+                    store.clean_contact_value(f, val, strict=False)
                 except ValueError:
                     continue
                 ct_patch.setdefault(key, val)

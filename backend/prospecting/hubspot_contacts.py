@@ -161,7 +161,7 @@ class ContactMapping:
                 if f["type"] != "multi" and isinstance(val, list):
                     val = "; ".join(str(x) for x in val)
             try:
-                data[key] = store.clean_contact_value(f, val)
+                data[key] = store.clean_contact_value(f, val, strict=False)
             except ValueError as exc:
                 invalid.add(key)
                 notes[str(exc)[:120]] += 1

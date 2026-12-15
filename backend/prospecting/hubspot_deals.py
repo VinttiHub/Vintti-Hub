@@ -132,7 +132,7 @@ class DealMapping:
                     if val not in LOST_REASONS:
                         val = next((o for o in LOST_REASONS if o.lower() == val.lower()), val)
             try:
-                data[key] = store.clean_contact_value(f, val)
+                data[key] = store.clean_contact_value(f, val, strict=False)
             except ValueError as exc:
                 invalid.add(key)
                 notes[str(exc)[:120]] += 1

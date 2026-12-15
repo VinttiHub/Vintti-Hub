@@ -117,7 +117,14 @@
             '<div class="pr-filter__input pr-owner-locked" title="Only the BDR\'s leader can reassign it, with the company in Recycled">' +
             '<i class="fa-solid fa-lock"></i> ' + esc(c.prospecting_owner_email ? ownerName(c.prospecting_owner_email) : "—") + "</div></label>") +
         inp("prospecting_start_date", "Prospecting Start Date", "date") +
-        inp("week_label", "Semana") +
+        (function () {
+          // Desplegable si en Configuración → Propiedades la pasaron a lista (2026-12-15).
+          var wk = ((((opts() || {}).objects || {}).company || {}).fields || []).filter(function (x) { return x.key === "week_label"; })[0];
+          if (!wk || wk.type !== "enum" || !(wk.options || []).length) return inp("week_label", "Semana");
+          var items = wk.options.slice();
+          if (c.week_label && items.indexOf(c.week_label) === -1) items.push(c.week_label);  // valor viejo: se sigue viendo
+          return sel("week_label", "Semana", items);
+        })() +
         sel("not_icp_reason", "Not ICP Reason", opts().not_icp_reasons || []) +
         '<p class="pr-drawer__status" id="prCoStatus"></p>' +
       "</div>" +

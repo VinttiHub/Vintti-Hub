@@ -177,7 +177,7 @@ def map_payload(payload: dict) -> tuple[dict, dict]:
         if CONTACT_FIELDS_BY_KEY[key]["type"] == "email":
             v = _first_email(v)
         try:
-            val = store.clean_contact_value(CONTACT_FIELDS_BY_KEY[key], v)
+            val = store.clean_contact_value(CONTACT_FIELDS_BY_KEY[key], v, strict=False)
         except ValueError as exc:
             extra["warnings"].append(str(exc))
             continue

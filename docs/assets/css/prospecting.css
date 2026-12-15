@@ -2622,7 +2622,12 @@ div.pr-filter__input.pr-owner-locked { background: rgba(15, 23, 42, .04); }
 .pp-opts { display: flex; flex-direction: column; gap: 6px; }
 .pp-opts:empty { display: none; }
 .pp-opts__head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.pp-opts__list { margin: 0; padding: 0 0 0 22px; display: flex; flex-direction: column; gap: 6px; max-height: 300px; overflow-y: auto; }
+.pp-opts__list { margin: 0; padding: 0 0 0 22px; display: flex; flex-direction: column; gap: 6px; max-height: 50vh; overflow-y: auto; }
+.pp-opts__tools { display: inline-flex; align-items: center; gap: 12px; }
+.pp-paste { display: flex; flex-direction: column; gap: 6px; }
+.pp-paste[hidden] { display: none; }
+.pp-paste__ta { width: 100%; min-height: 110px; resize: vertical; font: inherit; }
+.pp-paste__foot { display: flex; justify-content: flex-end; gap: 6px; }
 .pp-opts__list li { display: flex; align-items: center; gap: 6px; }
 .pp-opts__list .pr-filter__input { flex: 1 1 auto; min-width: 0; }
 .pp-opts__ro { display: flex; flex-wrap: wrap; }

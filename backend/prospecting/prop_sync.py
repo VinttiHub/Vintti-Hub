@@ -92,7 +92,7 @@ def _convert(target: dict, v):
             return None
     if ty in ("text", "longtext", "url") and not isinstance(v, str):
         v = str(v)
-    return store.clean_contact_value(target, v)
+    return store.clean_contact_value(target, v, strict=False)
 
 
 def _defs(cur):
