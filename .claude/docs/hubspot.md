@@ -63,6 +63,8 @@ estuvieron gateados por stage, entran solos cuando la opp se crea en Deep Dive.
   Desde el corte, un contacto cuyo deal pasó por el stage SQL **cuenta como SQL aunque esté en
   Closed Lost** (decisión de la owner, igual que Sales). Verificado: 0 diferencias antes del
   corte. Alimenta también el OKR O3·KR4 "SQL Marketing" (`mkt_business_metrics`).
+  **Nunca antes del meeting (2026-12-16)**: si la SQL Date del deal es anterior al Meeting Date &
+  Time del contacto, gana el meeting (un SQL es «la reunión ocurrió»). Sólo Marketing; Sales no.
 
 ### Vincular a mano: la adopción automática casi nunca alcanza
 
@@ -744,6 +746,9 @@ del de contactos), **prendido el 2026-12-02**. Doble llave:
 - Campos: todo `DEAL_FIELDS` con propiedad escribible en HubSpot (las calculadas/readOnly no), sólo lo
   que difiere y el Hub tiene con valor. `FILL_ONLY` (sólo rellena): Close Date, Amount, SQL Date, NDA
   Sent/Signed, First Deep Dive, Last Deep Dive, Last Closed Win (pisar fechas movería SQLs de mes).
+  **Excepción (2026-12-16): la SQL Date pisa** si las dos fechas son ≥ 2026-10-05
+  (`_sql_date_hub_wins`): la corrijo en el Hub y tiene que llegar a Marketing. Caso C5 Restaurants /
+  The Type Founders: 2-3 dic corregido a 9 dic en el Hub, HubSpot seguía con la primera.
 - Etapa: sólo hacia adelante; nunca sale de Closed Won; un Closed Lost de HubSpot no se reabre
   (`REOPEN_LOST`, sale en `revisar`); cambio de pipeline → `revisar`. Al cerrar perdido manda
   `closedate` = Closed Lost Date del Hub (HubSpot estampa hoy). `hs_v2_date_entered_*` igual queda

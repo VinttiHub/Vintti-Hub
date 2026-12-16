@@ -9,7 +9,8 @@ que el tab Sales (`_sql_anchor.py` sobre `account`, `_sql_hubspot.py` sobre HubS
     1. Meeting Date & Time anterior al corte -> esa fecha; SQL = Lead Life SQL (AE),
        Active o Inactive Client (la definición de siempre: historia congelada).
     2. si no, algún deal suyo tiene SQL Date desde el corte -> esa fecha (la mínima),
-       y es SQL con cualquier Lead Life (también Closed Lost: decisión de la owner,
+       **pero nunca antes del Meeting Date & Time** (2026-12-16: si la SQL Date es
+       anterior al meeting, gana el meeting), y es SQL con cualquier Lead Life (también Closed Lost: decisión de la owner,
        un SQL que se perdió antes del Deep Dive sigue siendo un SQL, igual que en Sales).
     3. si no -> Meeting Date & Time, con la definición de siempre.
 
@@ -98,5 +99,12 @@ def sql_date_of(contact: dict, deal_dates: dict, meeting_prop: str, lead_life_pr
         return meeting if ll in _REACHED_SQL else None
     cid = str(contact.get("id") or "").strip()
     if cid in deal_dates:
-        return deal_dates[cid] or meeting
+        d = deal_dates[cid]
+        if d is None:
+            return meeting
+        # Nunca antes del meeting (2026-12-16): un SQL es «la reunión ocurrió». Si la SQL
+        # Date del deal quedó antes (cargada al agendar, o corregida en el Hub y sin llegar
+        # a HubSpot: C5 Restaurants / The Type Founders, 2-3 dic vs meeting 9 dic), gana
+        # la fecha del meeting.
+        return max(d, meeting) if meeting is not None else d
     return meeting if ll in _REACHED_SQL else None

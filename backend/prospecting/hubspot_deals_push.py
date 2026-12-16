@@ -10,7 +10,9 @@ Reglas:
 - `FILL_ONLY`: fechas «de primera vez» (SQL Date, NDA Sent/Signed, First Deep Dive), Close
   Date, Amount y las que calculaban workflows de HubSpot. Sólo rellenan: pisarlas movería
   SQLs/MQLs viejos de mes en los dashboards (misma regla que Date of Meeting Scheduled en
-  contactos).
+  contactos). Excepción (2026-12-16): la **SQL Date** pisa a HubSpot si las dos fechas son
+  desde el corte del 2026-10-05 (`_sql_date_hub_wins`): una corrección hecha en el Hub
+  tiene que llegar a los dashboards de Marketing.
 - Sólo viaja lo que difiere (se lee el negocio de HubSpot y se compara en el idioma del Hub,
   `hubspot_compare._diffs`).
 - **Lo que cambió en HubSpot (campo o etapa) y el sync todavía no trajo no se pisa**
@@ -58,6 +60,7 @@ from prospecting.deals import _flatten as flatten_deal
 from prospecting.hubspot_compare import _diffs, _mapped, _norm, hubspot_moved, is_internal
 from prospecting.hubspot_contacts_push import _hs_message, _is_scope_error, _Owners, to_hubspot
 from utils.hubspot import HubSpotClient, HubSpotError
+from utils.hubspot_opportunities import SQL_DATE_CUTOVER
 
 # Campos que el push de oportunidades ya manda para los negocios con opp (no pisarse).
 OPP_OWNED = {
@@ -83,6 +86,21 @@ DEAL_TO_CONTACT = 3
 DEAL_TO_COMPANY_PRIMARY = 5
 
 _SCHEMA_READY = False
+
+
+def _sql_date_hub_wins(d: dict) -> bool:
+    """SQL Date distinta con las dos fechas desde el corte (2026-10-05): gana el Hub.
+
+    Esos SQL los maneja sólo el Hub, y una corrección hecha ahí tiene que llegar a HubSpot
+    (los dashboards de Marketing leen HubSpot). Caso C5 Restaurants / The Type Founders,
+    dic-2026: se cargó 2-3 dic, se corrigió a 9 dic en el Hub y HubSpot se quedó con la
+    primera. Si alguna es anterior al corte, se respeta HubSpot (historia congelada).
+    """
+    if d.get("campo") != "sql_date":
+        return False
+    cut = SQL_DATE_CUTOVER.isoformat()
+    hub, hs = str(d.get("hub") or "")[:10], str(d.get("hubspot") or "")[:10]
+    return len(hub) == 10 and len(hs) == 10 and hub >= cut and hs >= cut
 
 
 def push_enabled() -> bool:
@@ -337,7 +355,7 @@ def push(conn, client: HubSpotClient | None = None, *, dry_run: bool = True, dea
                 for d in _diffs(r, data, [k for k in keys if k not in skip_keys], defs):
                     if d["tipo"] == "hub_vacio":
                         continue
-                    if d["tipo"] == "distinto" and d["campo"] in FILL_ONLY:
+                    if d["tipo"] == "distinto" and d["campo"] in FILL_ONLY and not _sql_date_hub_wins(d):
                         respected.append(d["campo"])
                         stats[f"se respeta HubSpot: {d['campo']}"] += 1
                         continue
@@ -347,6 +365,8 @@ def push(conn, client: HubSpotClient | None = None, *, dry_run: bool = True, dea
                         stats[f"espera al sync (cambió en HubSpot): {k}"] += 1
                         waiting.append(k)
                         continue
+                    if d["tipo"] == "distinto" and k == "sql_date":
+                        stats["sql_date corregida (Hub gana)"] += 1
                     send.append(k)
                 p = rec.get("properties") or {}
                 hs_stage = stage_index.get((str(p.get("pipeline") or ""), str(p.get("dealstage") or "")))
