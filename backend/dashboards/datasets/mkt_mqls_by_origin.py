@@ -19,6 +19,7 @@ from __future__ import annotations
 import os
 from datetime import date, datetime, timedelta, timezone
 from ._now import today_ar
+from ._mkt_range import range_bounds
 
 from ._marketing_scope import is_marketing_mql_source, is_non_marketing_origin
 
@@ -43,6 +44,10 @@ def _parse_date(value: str | None) -> date | None:
 def period_bounds(filters: dict) -> tuple[date, date, str]:
     """(ini, fin=corte, label) para el período en curso a la fecha. Espejo de
     mkt_sqls_by_origin.period_bounds."""
+    # Rango libre Desde/Hasta del tab (sólo con periodo=rango): `_mkt_range.py`.
+    rng = range_bounds(filters)
+    if rng is not None:
+        return rng
     corte = (_parse_date(filters.get("corte")) or _parse_date(filters.get("hasta"))
              or today_ar())
     p = str(filters.get("periodo") or filters.get("period") or "mes").strip().lower()

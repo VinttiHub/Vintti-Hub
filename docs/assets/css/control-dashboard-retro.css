@@ -4705,6 +4705,21 @@ button.refgen__pill:hover { filter: brightness(0.96); transform: translateY(-1px
 }
 .period-specific:hover { background-color: rgba(13,18,30,0.07); }
 .period-specific:focus { outline: none; border-color: var(--c-violet, #6c38ff); }
+.period-specific:disabled { opacity: .45; cursor: not-allowed; }
+
+/* Marketing · rango libre Desde/Hasta (junto al toggle general) */
+.mkt-range-pill { padding: 7px 13px; }
+.mkt-range-pill.is-set { background: var(--c-violet, #6c38ff); color: #fff; border-color: transparent; }
+.mkt-range-pill.is-set .k { color: rgba(255,255,255,0.7); }
+.mkt-range-pill.is-set .v,
+.mkt-range-pill.is-set .chev { color: #fff; }
+.mkt-range-clear {
+  width: 28px; height: 28px; border-radius: 50%;
+  border: 1px solid var(--rule); background: var(--card-soft);
+  color: var(--ink-2); font-size: 16px; line-height: 1; cursor: pointer;
+}
+.mkt-range-clear:hover { color: var(--ink); background: rgba(13,18,30,0.06); }
+.mkt-range-clear[hidden] { display: none; }
 .mkt-rank__total { display: flex; align-items: baseline; gap: 8px; margin: 14px 0 14px; }
 .mkt-rank__total-num { font-size: 34px; font-weight: 800; line-height: 1; color: var(--ink); font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
 .mkt-rank__total-lab { font-size: 12.5px; color: var(--ink-3); }

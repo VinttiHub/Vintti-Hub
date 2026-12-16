@@ -29,6 +29,7 @@ from calendar import monthrange
 from datetime import date, timedelta
 
 from .mkt_sqls_by_origin import period_bounds, LABEL_SEMANA_VENCIDA
+from ._mkt_range import LABEL_RANGO
 from ._marketing_scope import is_marketing_mql_source, is_non_marketing_origin
 
 # Definición de SQL: `_mkt_sql_anchor.sql_date_of` (etapa ALCANZADA SQL (AE)+; desde el
@@ -54,7 +55,10 @@ def _prev_bounds(ini: date, fin: date, label: str) -> tuple[date, date]:
     período atrás y el fin = inicio + (fin-ini), garantizando la misma cantidad de días.
     """
     span = fin - ini  # timedelta exacto
-    if label in ("Semana", LABEL_SEMANA_VENCIDA):
+    if label == LABEL_RANGO:
+        # Rango libre: el tramo del mismo largo inmediatamente anterior.
+        p_ini = ini - (span + timedelta(days=1))
+    elif label in ("Semana", LABEL_SEMANA_VENCIDA):
         p_ini = ini - timedelta(days=7)
     elif label == "Trimestre":
         p_ini = _minus_months(ini, 3)

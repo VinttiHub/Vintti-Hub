@@ -11,7 +11,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Onest:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
 
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="./assets/css/control-dashboard-retro.css?v=131">
+  <link rel="stylesheet" href="./assets/css/control-dashboard-retro.css?v=132">
   <link rel="stylesheet" href="./assets/css/sqls-by-area.css?v=1">
 </head>
 <body>
@@ -6145,6 +6145,22 @@
             <button type="button" data-period-set="anio" role="tab" aria-selected="false">Año</button>
           </div>
           <select class="period-specific" data-period-specific aria-label="Período específico"></select>
+          <!-- Rango libre Desde/Hasta (2026-12-16). Propio de Marketing: NO usa
+               data-filter-input, así no se mezcla con el Desde/Hasta de la barra global.
+               Con alguna fecha cargada, las cards del toggle pasan a periodo=rango. -->
+          <label class="filter-pill mkt-range-pill" data-mkt-range-pill="desde">
+            <span class="k">Desde</span>
+            <span class="v" data-mkt-range-slot>All</span>
+            <span class="chev">▾</span>
+            <input type="date" class="filter-pill__sel" data-mkt-range="desde" aria-label="Desde">
+          </label>
+          <label class="filter-pill mkt-range-pill" data-mkt-range-pill="hasta">
+            <span class="k">Hasta</span>
+            <span class="v" data-mkt-range-slot>All</span>
+            <span class="chev">▾</span>
+            <input type="date" class="filter-pill__sel" data-mkt-range="hasta" aria-label="Hasta">
+          </label>
+          <button type="button" class="mkt-range-clear" data-mkt-range-clear hidden aria-label="Limpiar rango" title="Limpiar rango">×</button>
         </div>
       </div>
 
@@ -11275,7 +11291,7 @@
     </div>
 </div>
 
-<script src="./assets/js/dashboards/control-dashboard.js?v=167" defer></script>
+<script src="./assets/js/dashboards/control-dashboard.js?v=168" defer></script>
 <script src="./assets/js/dashboards/sqls-by-area.js?v=3" defer></script>
   <script src="./assets/js/apriora-notifier.js?v=20260723-1" defer></script>
 </body>

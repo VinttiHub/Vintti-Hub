@@ -3731,7 +3731,15 @@
   }
 
   // Aplica periodicidad y/o corte a todas las cards período-aware de la sección.
-  async function applyPeriodToSection(section, { periodo, corte }) {
+  // `desde`/`hasta` = rango libre de Marketing (periodo='rango'); vacío = se sacan.
+  function setRangeOverrides(el, desde, hasta) {
+    if (desde) el.setAttribute('data-override-desde', desde);
+    else el.removeAttribute('data-override-desde');
+    if (hasta) el.setAttribute('data-override-hasta', hasta);
+    else el.removeAttribute('data-override-hasta');
+  }
+
+  async function applyPeriodToSection(section, { periodo, corte, desde, hasta }) {
     // `data-period-locked` = el elemento declara su propio período y el toggle general
     // no lo toca (ej. el "Sem. vencida" del tile de SQLs, que tiene que seguir siendo la
     // semana cerrada aunque el toggle esté en Mes/Q/Año).
@@ -3741,6 +3749,7 @@
       if (periodo != null) el.dataset.overridePeriodo = periodo;
       if (corte) el.setAttribute('data-override-corte', corte);
       else el.removeAttribute('data-override-corte');
+      setRangeOverrides(el, desde, hasta);
     });
     const groups = new Map();
     els.forEach(el => {
@@ -3768,17 +3777,62 @@
 
       if (sel) fillPeriodSpecific(sel, activePeriodo());
 
-      group.addEventListener('click', async (e) => {
-        const btn = e.target.closest('[data-period-set]');
-        if (!btn) return;
-        const periodo = btn.dataset.periodSet;
+      // Rango libre Desde/Hasta (Marketing, 2026-12-16). Propio de la sección: no
+      // toca el `state` global, así no se mezcla con el Desde/Hasta de otras pestañas.
+      const rangeInputs = [...head.querySelectorAll('[data-mkt-range]')];
+      const rangeClear = head.querySelector('[data-mkt-range-clear]');
+      const rangeVal = k => (rangeInputs.find(i => i.dataset.mktRange === k)?.value) || '';
+      const fmtD = v => { const p = String(v).split('-'); return p.length === 3 ? `${p[2]}/${p[1]}/${p[0]}` : v; };
+      const paintRange = () => {
+        rangeInputs.forEach(inp => {
+          const pill = inp.closest('.mkt-range-pill');
+          const slot = pill && pill.querySelector('[data-mkt-range-slot]');
+          if (slot) slot.textContent = inp.value ? fmtD(inp.value) : 'All';
+          if (pill) pill.classList.toggle('is-set', !!inp.value);
+        });
+        const on = !!(rangeVal('desde') || rangeVal('hasta'));
+        if (rangeClear) rangeClear.hidden = !on;
+        if (sel) sel.disabled = on;
+        return on;
+      };
+      const setActiveBtn = (btn) => {
         group.querySelectorAll('[data-period-set]').forEach(b => {
           const active = b === btn;
           b.classList.toggle('is-active', active);
           b.setAttribute('aria-selected', active ? 'true' : 'false');
         });
+      };
+      const clearRange = () => { rangeInputs.forEach(i => { i.value = ''; }); paintRange(); };
+      rangeInputs.forEach(inp => inp.addEventListener('change', async () => {
+        if (paintRange()) {
+          setActiveBtn(null);
+          await applyPeriodToSection(section, {
+            periodo: 'rango', corte: '', desde: rangeVal('desde'), hasta: rangeVal('hasta'),
+          });
+        } else {
+          // Se borraron las dos fechas → vuelve al Mes en curso.
+          const mesBtn = group.querySelector('[data-period-set="mes"]');
+          setActiveBtn(mesBtn);
+          if (sel) fillPeriodSpecific(sel, 'mes');
+          await applyPeriodToSection(section, { periodo: 'mes', corte: '', desde: '', hasta: '' });
+        }
+      }));
+      if (rangeClear) rangeClear.addEventListener('click', async () => {
+        clearRange();
+        const btn = group.querySelector('[data-period-set].is-active') || group.querySelector('[data-period-set="mes"]');
+        setActiveBtn(btn);
+        if (sel) fillPeriodSpecific(sel, btn.dataset.periodSet);
+        await applyPeriodToSection(section, { periodo: btn.dataset.periodSet, corte: '', desde: '', hasta: '' });
+      });
+
+      group.addEventListener('click', async (e) => {
+        const btn = e.target.closest('[data-period-set]');
+        if (!btn) return;
+        const periodo = btn.dataset.periodSet;
+        setActiveBtn(btn);
+        clearRange(); // un botón del toggle saca el rango libre
         if (sel) fillPeriodSpecific(sel, periodo); // reset a "más reciente"
-        await applyPeriodToSection(section, { periodo, corte: '' });
+        await applyPeriodToSection(section, { periodo, corte: '', desde: '', hasta: '' });
       });
 
       if (sel) sel.addEventListener('change', async () => {
@@ -4062,13 +4116,15 @@
     });
 
     // Drill por período (Marketing): igual que week, con data-override-periodo.
-    openPeriodDrawer = (panelKey, periodo, corte, rangeLabel) => {
+    openPeriodDrawer = (panelKey, periodo, corte, rangeLabel, range) => {
       const panel = drawer.querySelector(`[data-kpi-detail-panel="${panelKey}"]`);
       if (panel) {
         panel.querySelectorAll('[data-period-aware]').forEach(el => {
           el.dataset.overridePeriodo = periodo;
           if (corte) el.setAttribute('data-override-corte', corte);
           else el.removeAttribute('data-override-corte');
+          // Rango libre de Marketing; sin rango se sacan (no quedan de otra apertura).
+          setRangeOverrides(el, range && range.desde, range && range.hasta);
         });
         // Rango del período: NO se recalcula acá. Es el string que ya devolvió el
         // backend (`period_range`) y que el tile tiene pintado — así el encabezado del
@@ -4180,9 +4236,19 @@
           openPeriodDrawer(btn.getAttribute('data-period-detail-open'), forced, '', range);
           return;
         }
-        const active = (section || document).querySelector('[data-period-global] [data-period-set].is-active');
+        // Rango libre Desde/Hasta cargado → el drawer abre con ese rango.
+        const scope = section || document;
+        const rd = scope.querySelector('[data-mkt-range="desde"]')?.value || '';
+        const rh = scope.querySelector('[data-mkt-range="hasta"]')?.value || '';
+        if (rd || rh) {
+          const dmy = v => (v ? v.split('-').reverse().join('/') : '…');
+          openPeriodDrawer(btn.getAttribute('data-period-detail-open'), 'rango', '',
+            `${dmy(rd)} – ${dmy(rh)}`, { desde: rd, hasta: rh });
+          return;
+        }
+        const active = scope.querySelector('[data-period-global] [data-period-set].is-active');
         const periodo = active ? active.dataset.periodSet : 'mes';
-        const specSel = (section || document).querySelector('[data-period-specific]');
+        const specSel = scope.querySelector('[data-period-specific]');
         const corte = specSel ? (specSel.value || '') : '';
         openPeriodDrawer(btn.getAttribute('data-period-detail-open'), periodo, corte);
       });

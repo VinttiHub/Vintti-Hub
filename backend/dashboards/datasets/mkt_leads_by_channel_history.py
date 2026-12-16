@@ -17,6 +17,7 @@ import os
 from datetime import date, timedelta
 
 from .mkt_sqls_by_origin import period_bounds
+from ._mkt_range import LABEL_RANGO
 from ._marketing_scope import is_marketing_mql_source, is_non_marketing_origin
 
 _MES_ES = ['', 'Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic']
@@ -154,6 +155,10 @@ def compute(filters: dict, *_args, **_kwargs) -> list[dict]:
     lead_type = str(f.get('lead_type') or f.get('leadtype') or 'sql').strip().lower()
     ini, fin, label = period_bounds(f)
     unit = _gran(f.get('periodo'))
+    if label == LABEL_RANGO:
+        # Rango libre: la granularidad sale del largo (días / semanas / meses).
+        span = (fin - ini).days
+        unit = 'day' if span <= 14 else 'week' if span <= 120 else 'month'
     spine = _spine(ini, fin, unit)
 
     if lead_type in ('mql', 'mqls'):
