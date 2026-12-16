@@ -487,20 +487,26 @@ def company_create():
                 return denied
             owner_dropped = False
             can_owner, _ = store.can_change_owner(cur, actor, {})
-            if (body.get("prospecting_owner_email") or "").strip():
-                if not can_owner:
-                    # Un BDR no asigna owners: la empresa nace sin owner.
-                    body = {**body, "prospecting_owner_email": None}
-                    owner_dropped = True
+            is_bdr = False
+            if not can_owner:
+                # Un BDR no elige owner (2026-12-16): la empresa que crea queda a su nombre, como
+                # en «Importar CSV». Quien no es BDR ni OWNER_MANAGER la crea sin owner.
+                is_bdr = (actor or "").strip().lower() in {b["email"] for b in store.list_bdrs(cur)}
+                own = (actor or "").strip().lower() if is_bdr else None
+                asked = (body.get("prospecting_owner_email") or "").strip().lower()
+                owner_dropped = bool(asked) and asked != own
+                body = {**body, "prospecting_owner_email": own}
             # Obligatorias (Configuración → Propiedades). Lead Source nace «Manual» si no viene;
-            # el owner no se le exige a quien no puede asignarlo.
+            # el owner no se le exige a quien no puede tenerlo.
             props_store.check_create("company", {"lead_source": "Manual", **body},
-                                     skip=() if can_owner else ("prospecting_owner_email",))
+                                     skip=() if (can_owner or is_bdr) else ("prospecting_owner_email",))
             row = store.create_company(cur, body, actor)
             applied = _run_instant(cur, row["id"], "created", row.pop("_changes"), actor)
             row = engine.load_company(cur, row["id"])
             if owner_dropped:
-                row["owner_warning"] = "Only Bahía, Justo, Ana, Manuela or Priscilla can assign the Prospecting Owner of a new company: it was created without one."
+                row["owner_warning"] = (
+                    "Only Bahía, Justo, Ana, Manuela, Mía, Lara or Priscilla can choose the Prospecting Owner of a new company: "
+                    + ("it was created under your name." if is_bdr else "it was created without one."))
     except store.CompanyExists as exc:
         return jsonify({"error": "exists", "existing": _json_safe(exc.existing)}), 409
     except ValueError as exc:

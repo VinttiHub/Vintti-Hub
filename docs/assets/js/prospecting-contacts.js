@@ -866,8 +866,9 @@
     var O = P().options() || {}, me = P().me() || {};
     var bdrs = O.bdrs || [];
     var mine = bdrs.some(function (b) { return b.email === me.email; }) ? me.email : "";
-    // Sólo OWNER_MANAGERS asignan owner a una empresa nueva (2026-11-24): un BDR la crea sin owner.
+    // Sólo OWNER_MANAGERS eligen owner (2026-11-24); un BDR la crea a su nombre, con candado (2026-12-16).
     var canOwner = !!me.can_manage_owner;
+    var mineName = mine ? (bdrs.filter(function (b) { return b.email === mine; })[0] || {}).name || mine : "";
     var inp = function (id, label, val, ph) {
       return '<label class="pr-filter"><span class="pr-filter__label">' + label + '</span><input type="text" class="pr-filter__input" id="' + id +
         '" value="' + esc(val || "") + '" placeholder="' + esc(ph || "") + '" autocomplete="off"></label>';
@@ -885,7 +886,8 @@
       inp("ncCountry", "País", "") + inp("ncCity", "Ciudad", "") +
       (canOwner ? '<label class="pr-filter"><span class="pr-filter__label">Prospecting Owner</span><select class="pr-filter__input" id="ncOwner"><option value="">Sin owner</option>' +
         bdrs.map(function (b) { return '<option value="' + esc(b.email) + '"' + (b.email === mine ? " selected" : "") + ">" + esc(b.name || b.email) + "</option>"; }).join("") +
-        "</select></label>" : "") +
+        "</select></label>" : mine ? '<label class="pr-filter"><span class="pr-filter__label">Prospecting Owner</span>' +
+        '<div class="pr-filter__input pr-owner-locked" title="La empresa queda a tu nombre"><i class="fa-solid fa-lock"></i> ' + esc(mineName) + "</div></label>" : "") +
       extraCompanyFields() +
       '<p class="pr-note">Entra con Lead Source «Manual» si no se elige otro. Si tiene owner, los workflows le ponen status y start date como a las de Clay.</p>' +
       '<div class="pr-bulkedit__err" id="ncErr" hidden></div>' +
@@ -911,7 +913,7 @@
       if (b.getAttribute("data-nc") === "cancel") return close();
       var body = { name: q("ncName").value.trim(), website: q("ncWeb").value.trim(), linkedin_url: q("ncLi").value.trim(),
         industry: q("ncInd").value.trim(), size: q("ncSize").value, country: q("ncCountry").value.trim(),
-        city: q("ncCity").value.trim(), prospecting_owner_email: q("ncOwner") ? q("ncOwner").value : "" };
+        city: q("ncCity").value.trim(), prospecting_owner_email: q("ncOwner") ? q("ncOwner").value : mine };
       var miss = [];
       box.querySelectorAll("[data-nc-extra] [data-k]").forEach(function (el) {
         var v = readValue(el), k = el.getAttribute("data-k");

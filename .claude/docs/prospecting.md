@@ -36,7 +36,7 @@ Código en `backend/prospecting/` (`constants.py`, `store.py`, `workflows.py`) +
   en cualquier status; cualquier otra persona con acceso (los BDRs) **sólo si la empresa está en
   Recycled** (status actual, antes del cambio). Ya no usa `users.lider`. Una regla:
   `store.can_change_owner()`, aplicada en el PATCH (403 `owner_locked`), la edición masiva (va a
-  `failed`) y el alta manual (un BDR la crea sin owner). `/me` → `can_manage_owner`; el front
+  `failed`) y el alta manual (un BDR la crea a su nombre, sin elegir otro, desde el 2026-12-16; quien no es BDR ni manager, sin owner). `/me` → `can_manage_owner`; el front
   muestra el owner con candado. **Lo automático no está alcanzado**: Clay, workflows, sync e
   importación de HubSpot escriben el owner igual.
 - **Clay**: columna "HTTP API" → `POST /prospecting/clay/webhook` con `X-Clay-Token`
