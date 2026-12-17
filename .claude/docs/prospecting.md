@@ -257,6 +257,8 @@ Código en `backend/prospecting/` (`constants.py`, `store.py`, `workflows.py`) +
   Last Deep Dive Date = la primera y la última de sus negocios; Credit Loop / Credits Won / Expiring
   al Close Win desde `account_credit_loop` (`deals._credit_values`). Closed Lost antes de SQL pide
   **MQL (AE) Lost Reason** en vez de SQL (`deals.lost_before_sql()` → `form_for(before_sql=)`).
+  El de SQL (key `lost_reason`) se muestra como **«SQL (AE) Lost Reason»** desde 2026-12-17
+  (antes «Lost Reason» a secas, que parecía el general y confundía a los AE).
   Propiedades nuevas: negocio `mql_lost_reason`, `lead_life_deal`, `first_deep_dive_date`,
   `follow_up_date`, `credit_loop`, `credits_won`, `credits_expiring_date`; contacto `credit_loop`,
   `sql_lost_reason`, `role_hired` (mismo `name` que HubSpot). Datos existentes:

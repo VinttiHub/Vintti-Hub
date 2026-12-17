@@ -136,7 +136,7 @@ DEAL_FIELDS = [
     _f("candidate_location", "Candidate's Location", "text", G[5], hubspot=["candidates_location", "Candidate's Location"]),
     _f("mkt_collab", "MKT Collab", "text", G[6], hubspot=["mkt_collab", "MKT Collab"]),
     _f("closed_win_date", "Closed Win Date", "date", G[6], hubspot=["closed_win_date_deal", "Closed Win Date (Deal)"]),
-    _f("lost_reason", "Lost Reason", "enum", G[7], LOST_REASONS, hubspot=["sql_ae_lost_reason"]),
+    _f("lost_reason", "SQL (AE) Lost Reason", "enum", G[7], LOST_REASONS, hubspot=["sql_ae_lost_reason"]),
     _f("lost_reason_detail", "Lost Reason Detail", "longtext", G[7], hubspot=["lost_reason_detail_deal"]),
     _f("closed_lost_date", "Closed Lost Date", "date", G[7], hubspot=["closed_lost_date_deal", "Closed Lost Date (Deal)"]),
     # ---- 2026-11-06: las que copiaban los workflows «negocio ↔ contacto» de HubSpot ----- #
