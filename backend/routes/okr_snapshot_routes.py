@@ -384,13 +384,16 @@ def _round_money(v):
     return int(round(v))
 
 
-def _display(value, fmt) -> str:
-    """Formatea como lo escriben a mano en el sheet."""
+def _display(value, fmt, decimals=0) -> str:
+    """Formatea como lo escriben a mano en el sheet. `decimals` sólo aplica a pct
+    (0 = entero, el default de todas las métricas salvo las que lo piden)."""
     if value is None:
         return ""
     if fmt == "money":
         return "$" + f"{_round_money(value):,.0f}"
     if fmt == "pct":
+        if decimals:
+            return f"{round(float(value), decimals):.{decimals}f}%"
         return f"{int(round(float(value)))}%"
     if fmt == "days":
         return f"{int(round(float(value)))} days"
@@ -416,7 +419,7 @@ def _reduce_value(rows, field, reduce):
         return None, f"valor no numérico: {v!r}"
 
 
-def _resolve_write(computed, fmt, ref_unf, ref_fmt, exact=False):
+def _resolve_write(computed, fmt, ref_unf, ref_fmt, exact=False, decimals=0):
     """Decide QUÉ escribir según el formato de una celda de referencia ya cargada
     (misma fila). Devuelve (write_value, display, note).
 
@@ -425,7 +428,7 @@ def _resolve_write(computed, fmt, ref_unf, ref_fmt, exact=False):
     - ref texto/vacía → escribe el string formateado (calca el tipeo manual)."""
     if computed is None:  # sin dato (dataset devolvió null) → escribe "NA", no vacío
         return "NA", "NA", "sin dato → NA"
-    disp = ("$" + f"{round(computed):,.0f}") if (fmt == "money" and exact) else _display(computed, fmt)
+    disp = ("$" + f"{round(computed):,.0f}") if (fmt == "money" and exact) else _display(computed, fmt, decimals)
     ref_is_num = isinstance(ref_unf, (int, float)) and not isinstance(ref_unf, bool)
 
     if fmt == "pct" and ref_is_num:
@@ -433,9 +436,10 @@ def _resolve_write(computed, fmt, ref_unf, ref_fmt, exact=False):
             ref_pct = float(str(ref_fmt).replace("%", "").strip())
         except (TypeError, ValueError):
             ref_pct = None
+        pct = round(computed, decimals) if decimals else round(computed)
         if ref_pct is not None and abs(ref_unf * 100 - ref_pct) < 1.5:
-            return round(computed) / 100.0, disp, "celda %-fracción (entero)"
-        return round(computed), disp, "celda numérica"
+            return round(pct / 100.0, decimals + 2), disp, "celda %-fracción"
+        return pct, disp, "celda numérica"
 
     if ref_is_num:
         num = _round_money(computed) if (fmt == "money" and not exact) else round(computed)
@@ -566,7 +570,8 @@ def _build_tab_snapshot(svc, tab, cfg, today, dataset_cache, inject_cutoff=False
                     break
 
         write_value, display, note = _resolve_write(
-            value, metric["fmt"], ref_unf, ref_fmt, metric.get("exact", False))
+            value, metric["fmt"], ref_unf, ref_fmt, metric.get("exact", False),
+            metric.get("decimals", 0))
         entry["value"] = value
         entry["write_value"] = write_value
         entry["display"] = display

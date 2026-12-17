@@ -264,6 +264,22 @@ oculta en esa sub-pestaña todo lo demás del channel (pill Window, OKRs, seccio
   volver recupera el rango anterior). Chips por área.
 - Al 2026-12-14, 2026 por mes (AM/Sales/MKT/Otros): nov = 8/11/5/0. Cuenta de prueba «company testttttttt» (oct, sin canal) suma en Otros.
 
+## Botones «Actualizar Sheet» (dashboard → Google Sheets)
+
+Tres botones con el mismo flujo vista previa → confirmar → escribir en la columna de la semana
+en curso (última fecha ≤ hoy de la fila de fechas). Motor único: `okr_snapshot_routes._build_tab_snapshot`.
+Cada métrica copia el `data-chart` + overrides de su card: si cambia la card, cambiar la métrica.
+
+| Botón | Tab del dashboard | Route | Sheet / pestaña |
+|---|---|---|---|
+| ⟳ Actualizar OKRs | Management (Growth & Revenue) | `routes/okr_snapshot_routes.py` | OKRs 2026 · «OKR 2 - 2026» + «Sales NEW» |
+| ⟳ Actualizar Sheet AE | Sales › AE's Performance | `routes/sales_ae_sheet_routes.py` | SALES - AE METRICS |
+| ⟳ Actualizar Sheet AM | Account Management | `routes/am_sheet_routes.py` | OKRs 2026 · «AM» (match exacto del título) |
+
+Pestaña «AM»: fechas mezcladas DD/MM (viejas) y MM/DD (desde oct) → `date_format: "us"`.
+Escribe AM2 Churn M3 (3/6m General), AM3, AM4 (sólo Staffing, como C&C Success — no el Total de la card AM), AM5 CRR (campo `grr_pct`, el que la card muestra
+como CRR), AM6 NRR GMRR (con 2 decimales: métrica con `"decimals": 2`; el resto de los % va entero), AM9 New Leads (= new opps AM semana pasada), AM10. AM1/AM7/AM8 son manuales.
+
 ## Brand color palette (dashboards)
 
 When coloring dashboard cards/charts (especially the Sales-tab funnel & KPI cards in `docs/dashboard.html` + `docs/assets/css/control-dashboard-retro.css`), use ONLY these 5 brand primaries (each has 100/80/60/40/20% shade steps toward white):

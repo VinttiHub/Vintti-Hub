@@ -5003,6 +5003,8 @@
       title: 'Actualizar Google Sheet · OKRs 2026', done: 'OKRs actualizados', what: 'OKRs' });
     bindSheetSnapshotBtn({ btnId: 'salesAeSheetUpdateBtn', base: '/sales/ae-sheet',
       title: 'Actualizar Google Sheet · Sales AE Metrics', done: 'Sheet de AE actualizado', what: 'Sales AE' });
+    bindSheetSnapshotBtn({ btnId: 'amSheetUpdateBtn', base: '/am/sheet-snapshot',
+      title: 'Actualizar Google Sheet · OKRs AM', done: 'Sheet de AM actualizado', what: 'AM' });
     updateWindowLabels();
     updatePeriodLabels();
     hydrate();

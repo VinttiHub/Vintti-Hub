@@ -1291,6 +1291,16 @@
        CHANNEL · ACCOUNT MANAGEMENT
        ============================================================ -->
   <section class="channel" data-channel="am">
+    <!-- Botón "Actualizar Sheet AM": escribe las cards de este tab en la pestaña "AM" del
+         Sheet de OKRs 2026 (backend/routes/am_sheet_routes.py). Preview → confirmar. -->
+    <div class="okr-toolbar" style="display:flex; justify-content:flex-end; margin:-4px 0 6px;">
+      <button type="button" id="amSheetUpdateBtn" class="okr-sheet-btn"
+              style="display:none; border:1px solid var(--c-violet,#6c38ff);
+                     background:var(--c-violet,#6c38ff); color:#fff; font:600 13px/1 inherit; padding:9px 16px;
+                     border-radius:10px; cursor:pointer; white-space:nowrap;">
+        ⟳ Actualizar Sheet AM
+      </button>
+    </div>
     <div class="grid">
 
       <!-- Hero KPI 1 · Client Churn 30d (flip → 30d list) -->
@@ -11291,7 +11301,7 @@
     </div>
 </div>
 
-<script src="./assets/js/dashboards/control-dashboard.js?v=168" defer></script>
+<script src="./assets/js/dashboards/control-dashboard.js?v=169" defer></script>
 <script src="./assets/js/dashboards/sqls-by-area.js?v=3" defer></script>
   <script src="./assets/js/apriora-notifier.js?v=20260723-1" defer></script>
 </body>
