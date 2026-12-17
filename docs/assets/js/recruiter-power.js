@@ -589,7 +589,33 @@ function describeRange(start, end) {
   }
   return "the last 30 days";
 }
+// Tiempo en entregar un batch (como "Tiempo promedio en entregar un batch" de Operations):
+// cada fila es UN batch, medido desde su pedido (start date o vuelta a Sourcing).
+const DELIVERY_METRICS = ["avgDeliveryActive", "avgDeliveryLifetime"];
+function createDeliveryItem(entry, index, type) {
+  const title = entry.opportunity_title || "Untitled opportunity";
+  const batchLabel = entry.batch_number != null ? `Batch #${entry.batch_number}` : "Batch";
+  const origin = entry.request_origin === "sourcing" ? "back to sourcing" : "start date";
+  const metaPieces = [`Took ${formatDaysLong(entry.duration_days)}`];
+  const timeline = [];
+  if (entry.request_date) timeline.push(`Request ${formatDisplayDate(entry.request_date)} (${origin})`);
+  if (entry.batch_date) timeline.push(`Batch ${formatDisplayDate(entry.batch_date)}`);
+  if (timeline.length) metaPieces.push(timeline.join(" → "));
+  const stageLabel = formatStageLabel(entry.opportunity_stage);
+  if (stageLabel) metaPieces.push(stageLabel);
+  return {
+    key: `${entry.opportunity_id || "opp"}-${entry.batch_number ?? index}-${type}-${index}`,
+    primary: `${batchLabel} · ${title}`,
+    secondary: entry.opportunity_client_name || "",
+    meta: metaPieces.join(" · "),
+    statusLabel: "",
+    statusVariant: "",
+  };
+}
 function createDurationItems(entries = [], type) {
+  if (DELIVERY_METRICS.includes(type)) {
+    return entries.map((entry, index) => createDeliveryItem(entry, index, type));
+  }
   return entries.map((entry, index) => {
     const title = entry.opportunity_title || "Untitled opportunity";
     const client = entry.opportunity_client_name || "";
@@ -870,7 +896,7 @@ function buildDetailModalPayload(type, options = {}, state = metricsState) {
       // General = Open ∪ Closed: las abiertas pasan sin recorte (como Open) y las
       // cerradas se recortan por close date (como Closed), igual que el AVG del backend.
       durationCache[metricKey] =
-        metricKey === "avgBatchOpen"
+        metricKey === "avgBatchOpen" || DELIVERY_METRICS.includes(metricKey)
           ? rows
           : metricKey === "avgBatchAll"
           ? rows.filter((entry) => isOpenBatchStage(entry.opportunity_stage)).concat(
@@ -1043,6 +1069,30 @@ function buildDetailModalPayload(type, options = {}, state = metricsState) {
         ],
         items,
         emptyMessage: "No open or closed opportunities with a documented first batch in the selected window.",
+      };
+    }
+    case "avgDeliveryActive":
+    case "avgDeliveryLifetime": {
+      const isActive = type === "avgDeliveryActive";
+      const entries = getDurationEntries(type);
+      const searches = new Set(entries.map((entry) => entry.opportunity_id)).size;
+      const cardValue = isActive
+        ? selectedMetrics.avg_days_to_deliver_batch_active
+        : selectedMetrics.avg_days_to_deliver_batch_lifetime;
+      return {
+        title: `Average days to deliver a batch (${isActive ? "Active" : "Lifetime"})`,
+        context: isActive
+          ? `Batches sent${recruiterSuffix} between ${readableRange}, in searches open today (Sourcing, Interviewing, Negotiating). Each batch is measured from its request: the start date or the last time the search went back to sourcing.`
+          : `Every batch sent${recruiterSuffix}, any stage. Each batch is measured from its request: the start date or the last time the search went back to sourcing.`,
+        summaryLines: [
+          `Average: ${formatDaysSummary(useFilteredSummary ? computeDurationAverage(entries) : cardValue)}`,
+          `Batches included: ${entries.length}`,
+          `Searches included: ${searches}`,
+        ],
+        items: getDurationItems(type),
+        emptyMessage: isActive
+          ? "No batches sent in open searches yet."
+          : "No batches sent yet.",
       };
     }
     case "avgBatchCW": {
@@ -1414,6 +1464,25 @@ function normalizeAverageDetailValue(result) {
 }
 
 function buildAverageDetailModalPayload(type, overrides = {}, state = metricsState) {
+  // Tiempo en entregar un batch: en la vista del equipo se listan TODOS los batches
+  // (durationDetails[GLOBAL_AVERAGE_KEY]), igual que el drawer de Operations, en vez del
+  // desglose por recruiter.
+  if (DELIVERY_METRICS.includes(type)) {
+    const detail = buildDetailModalPayload(type, { ...overrides, leadKey: GLOBAL_AVERAGE_KEY }, state);
+    if (detail) {
+      const byRecruiter = (state.orderedLeadEmails || [])
+        .map((leadKey) => {
+          const entries = state.durationDetails?.[leadKey]?.[type] || [];
+          if (!entries.length) return null;
+          return `${getLeadLabel(leadKey, state)}: ${formatDaysSummary(
+            computeDurationAverage(entries)
+          )} (${entries.length} batch${entries.length === 1 ? "" : "es"})`;
+        })
+        .filter(Boolean);
+      detail.summaryLines = detail.summaryLines.concat(byRecruiter);
+    }
+    return detail;
+  }
   const config = TEAM_METRIC_DETAIL_CONFIG[type];
   const summary = state.globalAverageSummary;
   if (!config || !summary) return null;
@@ -1640,6 +1709,8 @@ function updateCardsForLead(hrLeadEmail) {
   const avgCloseLostEl = $("#avgCloseLostValue");
   const avgBatchClosedEl = $("#avgBatchClosedValue");
   const avgBatchAllEl = $("#avgBatchAllValue");
+  const avgDeliveryActiveEl = $("#avgDeliveryActiveValue");
+  const avgDeliveryLifetimeEl = $("#avgDeliveryLifetimeValue");
   const interviewRateEl = $("#interviewRateValue");
   const interviewHelperEl = $("#interviewRateHelper");
   const hireRateEl = $("#hireRateValue");
@@ -1672,6 +1743,8 @@ function updateCardsForLead(hrLeadEmail) {
     if (avgCloseLostEl) avgCloseLostEl.textContent = "–";
     if (avgBatchClosedEl) avgBatchClosedEl.textContent = "–";
     if (avgBatchAllEl) avgBatchAllEl.textContent = "–";
+    if (avgDeliveryActiveEl) avgDeliveryActiveEl.textContent = "–";
+    if (avgDeliveryLifetimeEl) avgDeliveryLifetimeEl.textContent = "–";
     if (interviewRateEl) interviewRateEl.textContent = "–";
     if (interviewHelperEl) interviewHelperEl.textContent = "(— / —)";
     if (hireRateEl) hireRateEl.textContent = "–";
@@ -1837,6 +1910,8 @@ function updateCardsForLead(hrLeadEmail) {
 
   [
     [avgBatchAllEl, m.avg_days_to_first_batch_all],
+    [avgDeliveryActiveEl, m.avg_days_to_deliver_batch_active],
+    [avgDeliveryLifetimeEl, m.avg_days_to_deliver_batch_lifetime],
   ].forEach(([el, value]) => {
     if (!el) return;
     if (value == null) {
@@ -2210,6 +2285,9 @@ async function fetchMetrics(rangeStartYMD = null, rangeEndYMD = null) {
       data.sent_vs_interview_details
     );
     metricsState.globalAverageSummary = buildGlobalAverageSummary(metricsState);
+    metricsState.durationDetails[GLOBAL_AVERAGE_KEY] = Object.fromEntries(
+      DELIVERY_METRICS.map((metricKey) => [metricKey, collectAllDeliveryEntries(metricKey, metricsState)])
+    );
     if (metricsState.globalAverageSummary?.metrics) {
       metricsState.byLead[GLOBAL_AVERAGE_KEY] = metricsState.globalAverageSummary.metrics;
     } else if (metricsState.byLead[GLOBAL_AVERAGE_KEY]) {
@@ -2273,6 +2351,10 @@ function normalizeDurationDetails(raw) {
         close_date: row.close_date || null,
         first_batch_date: row.first_batch_date || null,
         start_reference_date: row.start_reference_date || null,
+        batch_number: row.batch_number ?? null,
+        batch_date: row.batch_date || null,
+        request_date: row.request_date || null,
+        request_origin: row.request_origin || null,
       }));
     });
     normalized[leadKey] = perMetric;
@@ -2291,6 +2373,10 @@ function normalizeLeadDurationBucket(bucket) {
       close_date: row.close_date || null,
       first_batch_date: row.first_batch_date || null,
       start_reference_date: row.start_reference_date || null,
+      batch_number: row.batch_number ?? null,
+      batch_date: row.batch_date || null,
+      request_date: row.request_date || null,
+      request_origin: row.request_origin || null,
     }));
   });
   return perMetric;
@@ -2414,6 +2500,16 @@ function buildAverageHireInsights(leads, state) {
   };
 }
 
+// Batches de todas las recruiters (cualquier lead que venga del backend), para la vista
+// "All recruiters": así el promedio y el detalle coinciden con Operations.
+function collectAllDeliveryEntries(metricKey, state = metricsState) {
+  const all = [];
+  Object.entries(state.durationDetails || {}).forEach(([leadKey, bucket]) => {
+    if (leadKey === GLOBAL_AVERAGE_KEY) return;
+    (bucket?.[metricKey] || []).forEach((entry) => all.push(entry));
+  });
+  return all;
+}
 function buildGlobalAverageSummary(state = metricsState) {
   const leads = (state.orderedLeadEmails || []).filter((email) => state.byLead[email]);
   if (!leads.length) return null;
@@ -2522,6 +2618,18 @@ function buildGlobalAverageSummary(state = metricsState) {
   if (avgLeft90Rate != null) {
     metrics.left90_rate = avgLeft90Rate;
   }
+  // Tiempo en entregar un batch: el equipo se promedia POR BATCH (todos los batches juntos),
+  // no como promedio de recruiters, igual que "Batch delivery" de Operations.
+  DELIVERY_METRICS.forEach((metricKey) => {
+    const entries = collectAllDeliveryEntries(metricKey, state);
+    const field =
+      metricKey === "avgDeliveryActive"
+        ? "avg_days_to_deliver_batch_active"
+        : "avg_days_to_deliver_batch_lifetime";
+    const avgValue = computeDurationAverage(entries);
+    if (avgValue != null) metrics[field] = avgValue;
+  });
+
   const avgSentInterviewRatio = averageFromRows((row) => row?.avg_sent_vs_interview_ratio);
   if (avgSentInterviewRatio != null) {
     metrics.avg_sent_vs_interview_ratio = avgSentInterviewRatio;

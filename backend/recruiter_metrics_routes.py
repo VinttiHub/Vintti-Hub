@@ -768,6 +768,77 @@ def register_recruiter_metrics_routes(app):
         ORDER BY b.close_date DESC NULLS LAST, b.opportunity_id;
         """
 
+        # Tiempo en entregar un batch: misma lógica que Operations
+        # (backend/dashboards/datasets/batch_delivery_time_*): cada batch se mide desde su
+        # pedido = el último start date o vuelta a Sourcing (tabla sourcing) <= fecha del batch.
+        # Se descartan batches sin pedido previo o con <= 0 días y, como en Ops, las búsquedas
+        # internas. Acá va por recruiter. Active = opps abiertas hoy + batch enviado dentro del
+        # rango elegido (con el rango default da lo mismo que "Batch delivery · 30d" de Ops);
+        # Lifetime = todos los batches. El recorte se hace en Python, sobre estas filas, así
+        # card y drawer salen de lo mismo.
+        batch_delivery_details_sql = """
+        WITH opp AS (
+            SELECT
+                o.opportunity_id,
+                LOWER(o.opp_hr_lead) AS hr_lead_email,
+                o.opp_stage,
+                o.opp_position_name AS opportunity_title,
+                a.client_name AS opportunity_client_name,
+                NULLIF(o.nda_signature_or_start_date::text, '')::date AS pedido_ini_d
+            FROM opportunity o
+            LEFT JOIN account a
+                ON a.account_id = o.account_id
+            WHERE NULLIF(o.opp_hr_lead, '') IS NOT NULL
+              AND COALESCE(a.vintti_internal, FALSE) = FALSE
+        ),
+        pedidos AS (
+            SELECT o.opportunity_id, o.pedido_ini_d AS pedido_d
+            FROM opp o
+            WHERE o.pedido_ini_d IS NOT NULL
+            UNION ALL
+            SELECT s.opportunity_id, NULLIF(s.since_sourcing::text, '')::date AS pedido_d
+            FROM sourcing s
+            JOIN opp o
+                ON o.opportunity_id = s.opportunity_id
+            WHERE NULLIF(s.since_sourcing::text, '') IS NOT NULL
+        ),
+        batch_pedido AS (
+            SELECT
+                b.batch_id,
+                b.opportunity_id,
+                b.batch_number,
+                NULLIF(b.presentation_date::text, '')::date AS batch_d,
+                (
+                    SELECT MAX(p.pedido_d)
+                    FROM pedidos p
+                    WHERE p.opportunity_id = b.opportunity_id
+                      AND p.pedido_d <= NULLIF(b.presentation_date::text, '')::date
+                ) AS pedido_d
+            FROM batch b
+            JOIN opp o
+                ON o.opportunity_id = b.opportunity_id
+            WHERE NULLIF(b.presentation_date::text, '') IS NOT NULL
+        )
+        SELECT
+            o.hr_lead_email,
+            o.opportunity_id,
+            o.opportunity_title,
+            o.opportunity_client_name,
+            o.opp_stage,
+            bp.batch_id,
+            bp.batch_number,
+            bp.batch_d AS batch_date,
+            bp.pedido_d AS request_date,
+            CASE WHEN bp.pedido_d = o.pedido_ini_d THEN 'start_date' ELSE 'sourcing' END AS request_origin,
+            (bp.batch_d - bp.pedido_d)::int AS delivery_days
+        FROM batch_pedido bp
+        JOIN opp o
+            ON o.opportunity_id = bp.opportunity_id
+        WHERE bp.pedido_d IS NOT NULL
+          AND (bp.batch_d - bp.pedido_d)::int > 0
+        ORDER BY bp.batch_d DESC, o.opportunity_id, bp.batch_number;
+        """
+
         pipeline_details_sql = """
         WITH base AS (
             SELECT
@@ -923,6 +994,7 @@ def register_recruiter_metrics_routes(app):
         opportunity_detail_rows = []
         left90_summary_rows = []
         duration_detail_rows = []
+        batch_delivery_rows = []
         pipeline_detail_rows = []
         sent_vs_interview_detail_rows = []
         try:
@@ -987,6 +1059,9 @@ def register_recruiter_metrics_routes(app):
                 )
                 duration_detail_rows = cur.fetchall()
             with conn.cursor(cursor_factory=RealDictCursor) as cur:
+                cur.execute(batch_delivery_details_sql)
+                batch_delivery_rows = cur.fetchall()
+            with conn.cursor(cursor_factory=RealDictCursor) as cur:
                 cur.execute(
                     pipeline_details_sql,
                     {
@@ -1012,6 +1087,42 @@ def register_recruiter_metrics_routes(app):
                 conn.close()
             except Exception:
                 pass
+
+        open_stages = ("Sourcing", "Interviewing", "Negotiating")
+        batch_delivery_by_lead = {}
+        for row in batch_delivery_rows:
+            lead_key = (row.get("hr_lead_email") or "").lower()
+            if not lead_key or row.get("delivery_days") is None:
+                continue
+            entry = {
+                "opportunity_id": row.get("opportunity_id"),
+                "opportunity_title": row.get("opportunity_title"),
+                "opportunity_client_name": row.get("opportunity_client_name"),
+                "opportunity_stage": row.get("opp_stage"),
+                "batch_id": row.get("batch_id"),
+                "batch_number": row.get("batch_number"),
+                "batch_date": _iso_date_or_none(row.get("batch_date")),
+                "request_date": _iso_date_or_none(row.get("request_date")),
+                "request_origin": row.get("request_origin"),
+                "duration_days": int(row["delivery_days"]),
+            }
+            bucket = batch_delivery_by_lead.setdefault(
+                lead_key, {"avgDeliveryActive": [], "avgDeliveryLifetime": []}
+            )
+            bucket["avgDeliveryLifetime"].append(entry)
+            batch_d = row.get("batch_date")
+            if (
+                row.get("opp_stage") in open_stages
+                and batch_d is not None
+                and window_start <= batch_d < window_end
+            ):
+                bucket["avgDeliveryActive"].append(entry)
+
+        def _avg_delivery(lead_email, metric_key):
+            entries = batch_delivery_by_lead.get((lead_email or "").lower(), {}).get(metric_key) or []
+            if not entries:
+                return None
+            return sum(e["duration_days"] for e in entries) / float(len(entries))
 
         metrics = []
         for r in rows:
@@ -1081,6 +1192,14 @@ def register_recruiter_metrics_routes(app):
                     "avg_days_to_first_batch_cw": avg_days_batch_cw,
                     "avg_days_to_first_batch_cl": avg_days_batch_cl,
                     "avg_days_to_first_batch_all": avg_days_batch_all,
+                    "avg_days_to_deliver_batch_active": _avg_delivery(email, "avgDeliveryActive"),
+                    "avg_days_to_deliver_batch_lifetime": _avg_delivery(email, "avgDeliveryLifetime"),
+                    "deliver_batch_active_count": len(
+                        batch_delivery_by_lead.get((email or "").lower(), {}).get("avgDeliveryActive") or []
+                    ),
+                    "deliver_batch_lifetime_count": len(
+                        batch_delivery_by_lead.get((email or "").lower(), {}).get("avgDeliveryLifetime") or []
+                    ),
                     "interview_rate": {
                         "pct": interview_pct,
                         "interviewed": interviewed_candidates,
@@ -1257,6 +1376,9 @@ def register_recruiter_metrics_routes(app):
                     "duration_days": duration_days,
                 }
             )
+
+        for lead_key, bucket in batch_delivery_by_lead.items():
+            duration_details_by_lead.setdefault(lead_key, {}).update(bucket)
 
         for row in pipeline_detail_rows:
             lead_key = (row.get("hr_lead_email") or "").lower()

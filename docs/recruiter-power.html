@@ -404,6 +404,45 @@
       </section>
       </div>
       <div class="metric-group">
+        <div class="metric-group__head"><span class="metric-group__icon">🚚</span><span class="metric-group__label">Time to deliver a batch</span><span class="metric-group__rule"></span></div>
+      <section class="metrics-cards">
+      <article
+        class="metric-card metric-batch-closed metric-card--detail-disabled"
+        data-metric-detail="avgDeliveryActive"
+        role="button"
+        tabindex="-1"
+        aria-disabled="true"
+      >
+        <div class="metric-header">
+          <span class="metric-label">Average days to deliver a batch (Active)</span>
+          <span class="metric-pill metric-pill-conv">Selected range</span>
+        </div>
+        <div class="metric-value" id="avgDeliveryActiveValue">–</div>
+        <p class="metric-caption">
+          Batches sent in the selected range for open searches, measured from their request
+          (start date or back to sourcing).
+        </p>
+      </article>
+
+      <article
+        class="metric-card metric-batch-all metric-card--detail-disabled"
+        data-metric-detail="avgDeliveryLifetime"
+        role="button"
+        tabindex="-1"
+        aria-disabled="true"
+      >
+        <div class="metric-header">
+          <span class="metric-label">Average days to deliver a batch (Lifetime)</span>
+          <span class="metric-pill metric-pill-conv">All time</span>
+        </div>
+        <div class="metric-value" id="avgDeliveryLifetimeValue">–</div>
+        <p class="metric-caption">
+          Every batch sent, measured from its request (start date or back to sourcing).
+        </p>
+      </article>
+      </section>
+      </div>
+      <div class="metric-group">
         <div class="metric-group__head"><span class="metric-group__icon">🎯</span><span class="metric-group__label">Candidate funnel</span><span class="metric-group__rule"></span></div>
       <section class="metrics-cards">
       <article
@@ -689,7 +728,7 @@
   <script src="./assets/js/sidebar.js?v=20261026-role-access" defer></script>
   <script src="./assets/js/cv-review-cards.js?v=20260827-shared"></script>
   <script src="./assets/js/jd-review-cards.js?v=20260925-1"></script>
-  <script src="./assets/js/recruiter-power.js?v=20261130-batch-general"></script>
+  <script src="./assets/js/recruiter-power.js?v=20261217-batch-delivery-3"></script>
   <script src="./assets/js/recruiter-power-jd.js?v=20260925-1"></script>
   <script src="./assets/js/apriora-notifier.js?v=20260723-1" defer></script>
 </body>
