@@ -1368,6 +1368,24 @@
 .pr-wf-htable { background: #fff; border: 1px solid var(--pr-rule); border-radius: 14px; overflow: auto; max-height: 70vh; }
 .pr-wf-htable tbody tr { cursor: pointer; }
 .pr-wf-htable tbody tr.is-on { background: color-mix(in srgb, var(--pr-violet) 7%, #fff); }
+.pr-wf-htable tbody tr.is-picked { background: color-mix(in srgb, var(--pr-violet) 4%, #fff); }
+.pr-wf-htable .pr-wf-hsel { width: 34px; padding-right: 0 !important; cursor: default; }
+.pr-wf-hsel input { width: 15px; height: 15px; accent-color: var(--pr-violet); cursor: pointer; vertical-align: middle; }
+/* Selección masiva: primeras N / todas / sacar */
+.pr-wf-hbulk {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+  background: #fff; border: 1px solid var(--pr-rule); border-radius: 12px; padding: 8px 12px;
+  font-size: 12.5px; color: var(--pr-ink-2);
+}
+.pr-wf-hbulk .pr-btn { padding: 5px 10px; }
+.pr-wf-hbulk__first { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; }
+.pr-wf-hbulk__first input {
+  width: 78px; height: 30px; padding: 0 8px; border: 1px solid var(--pr-rule); border-radius: 8px; font: inherit;
+}
+.pr-wf-hbulk__count { margin-left: auto; }
+.pr-wf-hbulk__count strong { color: var(--pr-violet); font-size: 14px; }
+.pr-wf-hbulk__flash { color: var(--pr-ink); font-weight: 600; }
+.pr-wf-hbulk__flash i { color: var(--pr-violet); }
 .pr-wf-hlast { white-space: normal !important; max-width: 360px; color: var(--pr-ink-2); font-size: 12.5px; }
 .pr-wf-hdetail {
   background: #fff; border: 1px solid var(--pr-rule); border-radius: 14px; padding: 14px 16px;

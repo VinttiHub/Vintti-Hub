@@ -1789,15 +1789,38 @@ def workflow_unenroll(wf_id: int):
     denied = _editor_only()
     if denied:
         return denied
+    """Saca del workflow. Body, una de tres formas:
+    - {record_ids|company_ids: [...]}  → por registro (el botón del detalle).
+    - {enrollment_ids: [...]}          → las tildadas en el Historial.
+    - {all: true, status?: "active"|"waiting", limit?: N} → todas las vivas del filtro, o
+      las primeras N en el orden de la lista; se resuelve acá, no con las 300 que carga la página."""
     body = request.get_json(silent=True) or {}
+    why = f"Sacado a mano por {_current_email()}"
     with _Db() as cur:
         wf = wf_store.get_workflow(cur, wf_id)
         if wf is None:
             return jsonify({"error": "not_found"}), 404
-        n = sum(
-            engine.unenroll_record(cur, wf, int(c), engine.utcnow(), f"Sacado a mano por {_current_email()}")
-            for c in (body.get("record_ids") or body.get("company_ids") or []) if c is not None
-        )
+        now = engine.utcnow()
+        if body.get("all") or isinstance(body.get("enrollment_ids"), list):
+            if body.get("all"):
+                try:
+                    limit = int(body.get("limit") or 0) or None
+                except (TypeError, ValueError):
+                    return jsonify({"error": "limit inválido"}), 400
+                if limit is not None and limit < 1:
+                    return jsonify({"error": "limit inválido"}), 400
+                ids = engine.live_enrollment_ids(cur, wf, body.get("status") or None, limit)
+            else:
+                try:
+                    ids = [int(x) for x in body["enrollment_ids"] if x is not None]
+                except (TypeError, ValueError):
+                    return jsonify({"error": "enrollment_ids inválidos"}), 400
+            n = engine.unenroll_enrollments(cur, wf, ids, now, why)
+        else:
+            n = sum(
+                engine.unenroll_record(cur, wf, int(c), now, why)
+                for c in (body.get("record_ids") or body.get("company_ids") or []) if c is not None
+            )
     return jsonify({"unenrolled": n})
 
 

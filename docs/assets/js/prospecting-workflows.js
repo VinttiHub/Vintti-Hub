@@ -31,7 +31,13 @@
   var picked = {};       // pasos tildados en el lienzo (id → true), para duplicar o copiar
   var justPasted = {};   // pasos recién pegados: se resaltan en el próximo dibujo
   var draftUid = "";     // identifica la edición abierta (un workflow nuevo no tiene id)
-  var historyState = { status: "", rows: [], detail: null };
+  /* selected: inscripciones tildadas (id → true). bulk: selección resuelta en el servidor
+     ({limit: N|null}: las primeras N vivas, o todas las vivas del filtro), porque la lista
+     carga sólo 300 y un error puede haber inscripto miles. */
+  var historyState = newHistoryState();
+  function newHistoryState() {
+    return { status: "", rows: [], detail: null, selected: {}, bulk: null, lastIdx: null, firstN: "", flash: "" };
+  }
   var testState = { q: "", results: [], company: null, result: null };
   /* Objeto del workflow que se está mirando: "company" | "contact". Decide qué
      propiedades se ofrecen y qué significa `company.<key>` / `contact.<key>`. */
@@ -872,7 +878,7 @@
     dirty = false;
     tab = "editor";
     openMenu = null;
-    historyState = { status: "", rows: [], detail: null };
+    historyState = newHistoryState();
     testState = { q: "", results: [], company: null, result: null };
     centerNext = true;
     picked = {};
@@ -2309,8 +2315,18 @@
       return '<button type="button" class="pr-wf-hf' + (h.status === k ? " is-on" : "") + '" data-hstatus="' + k + '">' +
         (k ? STATUS_LABEL[k] : "Todas") + " <span>" + (k ? stats[k] || 0 : total) + "</span></button>";
     }).join("") + "</div>";
-    var rows = h.rows.map(function (e) {
-      return '<tr data-enr="' + e.id + '"' + (h.detail && h.detail.id === e.id ? ' class="is-on"' : "") + ">" +
+    var liveTotal = liveCount(stats);
+    var bulkN = bulkCount(stats);
+    var liveIdx = -1;
+    var loadedLive = 0, loadedOn = 0;
+    var rows = h.rows.map(function (e, i) {
+      var live = canEdit && isLive(e);
+      if (live) liveIdx++;
+      var on = live && (h.bulk ? liveIdx < bulkN : !!h.selected[e.id]);
+      if (live) { loadedLive++; if (on) loadedOn++; }
+      return '<tr data-enr="' + e.id + '"' + (h.detail && h.detail.id === e.id ? ' class="is-on"' : on ? ' class="is-picked"' : "") + ">" +
+        (canEdit ? '<td class="pr-wf-hsel">' + (live
+          ? '<input type="checkbox" data-hsel="' + i + '"' + (on ? " checked" : "") + ' aria-label="Seleccionar">' : "") + "</td>" : "") +
         "<td><strong>" + esc(e.company_name) + "</strong>" + (e.is_dummy ? ' <span class="pr-dummy-tag">DUMMY</span>' : "") + "</td>" +
         '<td><span class="pr-wf-stat pr-wf-stat--' + e.status + '">' + esc(STATUS_ONE[e.status] || e.status) + "</span></td>" +
         '<td class="pr-wf-hlast">' + esc(e.last_step || "—") + "</td>" +
@@ -2326,9 +2342,112 @@
       (canEdit && (d.status === "active" || d.status === "waiting")
         ? '<button type="button" class="pr-btn pr-btn--danger" data-unenroll="' + (d.contact_id || d.company_id) + '">Sacar del workflow</button>' : "") +
       "</aside>" : "";
-    return '<div class="pr-wf-history">' + filters +
-      '<div class="pr-wf-hbody"><div class="pr-wf-htable"><table class="pr-table"><thead><tr><th>Empresa</th><th>Estado</th><th>Último paso</th><th>Inscripta</th><th>Sigue</th></tr></thead><tbody>' +
-      (rows || '<tr><td colspan="5" class="pr-empty">Todavía no hay inscripciones.</td></tr>') + "</tbody></table></div>" + detail + "</div></div>";
+    var selN = h.bulk ? bulkN : Object.keys(h.selected).length;
+    var bar = canEdit && (liveTotal || h.flash) ? '<div class="pr-wf-hbulk">' +
+      (h.flash ? '<span class="pr-wf-hbulk__flash"><i class="fa-solid fa-check"></i> ' + esc(h.flash) + "</span>" : "") +
+      (liveTotal ? '<label class="pr-wf-hbulk__first">Seleccionar las primeras ' +
+          '<input type="number" min="1" max="' + liveTotal + '" step="1" data-hbulk-n value="' + esc(h.firstN) + '" placeholder="N"></label>' +
+        '<button type="button" class="pr-btn" data-hbulk="first">Seleccionar</button>' +
+        '<button type="button" class="pr-btn" data-hbulk="all">Seleccionar todas (' + liveTotal + ")</button>" : "") +
+      (selN ? '<span class="pr-wf-hbulk__count"><strong>' + selN + "</strong> seleccionada" + (selN === 1 ? "" : "s") + "</span>" +
+        '<button type="button" class="pr-btn pr-btn--danger" data-hbulk="remove"><i class="fa-solid fa-right-from-bracket"></i> Sacar del workflow</button>' +
+        '<button type="button" class="pr-btn" data-hbulk="clear">Limpiar</button>' : "") +
+      "</div>" : "";
+    var head = (canEdit ? '<th class="pr-wf-hsel">' + (loadedLive
+      ? '<input type="checkbox" data-hsel-all' + (loadedOn && loadedOn === loadedLive ? " checked" : "") + ' aria-label="Seleccionar todas las visibles">' : "") + "</th>" : "") +
+      "<th>Empresa</th><th>Estado</th><th>Último paso</th><th>Inscripta</th><th>Sigue</th>";
+    var cols = canEdit ? 6 : 5;
+    return '<div class="pr-wf-history">' + filters + bar +
+      '<div class="pr-wf-hbody"><div class="pr-wf-htable"><table class="pr-table"><thead><tr>' + head + "</tr></thead><tbody>" +
+      (rows || '<tr><td colspan="' + cols + '" class="pr-empty">Todavía no hay inscripciones.</td></tr>') + "</tbody></table></div>" + detail + "</div></div>";
+  }
+
+  /* ---- Selección masiva del Historial ---- */
+  function isLive(e) { return e.status === "active" || e.status === "waiting"; }
+  /* Vivas (en curso + esperando) dentro del filtro de estado elegido. */
+  function liveCount(stats) {
+    var st = historyState.status;
+    if (st === "active" || st === "waiting") return stats[st] || 0;
+    return st ? 0 : (stats.active || 0) + (stats.waiting || 0);
+  }
+  function bulkCount(stats) {
+    var b = historyState.bulk, n = liveCount(stats);
+    return b ? (b.limit ? Math.min(b.limit, n) : n) : 0;
+  }
+  function currentStats() {
+    var w = list.filter(function (x) { return x.id === draft.id; })[0] || {};
+    return w.stats || {};
+  }
+  function clearSelection() {
+    historyState.selected = {}; historyState.bulk = null; historyState.lastIdx = null;
+  }
+  /* Pasar de «las primeras N / todas» a tildes sueltas: quedan tildadas las que se ven. */
+  function materializeBulk() {
+    if (!historyState.bulk) return;
+    var n = bulkCount(currentStats()), k = 0, sel = {};
+    historyState.rows.forEach(function (e) { if (isLive(e)) { if (k < n) sel[e.id] = true; k++; } });
+    historyState.selected = sel;
+    historyState.bulk = null;
+  }
+  function toggleRow(idx, shift) {
+    var h = historyState, e = h.rows[idx];
+    if (!e || !isLive(e)) return;
+    materializeBulk();
+    var on = !h.selected[e.id];
+    var from = idx, to = idx;
+    if (shift && h.lastIdx !== null && h.rows[h.lastIdx]) { from = Math.min(h.lastIdx, idx); to = Math.max(h.lastIdx, idx); }
+    for (var i = from; i <= to; i++) {
+      var r = h.rows[i];
+      if (!isLive(r)) continue;
+      if (on) h.selected[r.id] = true; else delete h.selected[r.id];
+    }
+    h.lastIdx = idx;
+    h.flash = "";
+    render();
+  }
+  function toggleAllVisible() {
+    var h = historyState;
+    materializeBulk();
+    var live = h.rows.filter(isLive);
+    var allOn = live.length && live.every(function (e) { return h.selected[e.id]; });
+    if (allOn) h.selected = {};
+    else live.forEach(function (e) { h.selected[e.id] = true; });
+    h.lastIdx = null;
+    h.flash = "";
+    render();
+  }
+  function bulkAction(kind) {
+    var h = historyState;
+    h.flash = "";
+    if (kind === "clear") { clearSelection(); return render(); }
+    if (kind === "all") { clearSelection(); h.bulk = { limit: null }; return render(); }
+    if (kind === "first") {
+      var inp = root.querySelector("[data-hbulk-n]");
+      var n = parseInt(inp && inp.value, 10);
+      h.firstN = inp ? inp.value : "";
+      if (!(n > 0)) { if (inp) inp.focus(); return; }
+      clearSelection(); h.bulk = { limit: n };
+      return render();
+    }
+    if (kind === "remove") return bulkUnenroll();
+  }
+  function bulkUnenroll() {
+    var h = historyState;
+    var n = h.bulk ? bulkCount(currentStats()) : Object.keys(h.selected).length;
+    if (!n) return;
+    var word = curObj === "contact" ? (n === 1 ? "contacto" : "contactos") : (n === 1 ? "empresa" : "empresas");
+    if (!confirm("¿Sacar " + n + " " + word + " del workflow «" + (draft.name || "") + "»?\n\nQuedan como «Desinscriptas» y no siguen con los pasos. No se puede deshacer.")) return;
+    var body = h.bulk
+      ? { all: true, status: h.status === "active" || h.status === "waiting" ? h.status : "", limit: h.bulk.limit || null }
+      : { enrollment_ids: Object.keys(h.selected).map(Number) };
+    P.api("/prospecting/workflows/" + draft.id + "/unenroll", { method: "POST", body: JSON.stringify(body) })
+      .then(function (r) {
+        clearSelection();
+        h.detail = null;
+        h.flash = "Se sacaron " + ((r && r.unenrolled) || 0) + " del workflow.";
+        return loadHistory();
+      })
+      .catch(function (err) { showErrors(err); });
   }
 
   function loadHistory() {
@@ -2370,6 +2489,8 @@
     body.addEventListener("click", onClick);
     body.addEventListener("change", onChange);
     body.addEventListener("input", onInput);
+    var hn = root.querySelector("[data-hbulk-n]");
+    if (hn) hn.addEventListener("keydown", function (e) { if (e.key === "Enter") { e.preventDefault(); bulkAction("first"); } });
     bindZoom();
     bindFit();
     fitPicker();
@@ -2412,6 +2533,7 @@
   /* Texto / números / fechas: se guardan sin redibujar (no perder el foco). */
   function onInput(e) {
     var el = e.target, a;
+    if (el.hasAttribute("data-hbulk-n")) { historyState.firstN = el.value; return; }
     if (el.id === "prWfName") { draft.name = el.value; markDirty(); return; }
     if (el.id === "prWfDesc") { draft.description = el.value; markDirty(); return; }
     if ((a = el.getAttribute("data-val"))) {
@@ -2573,6 +2695,10 @@
   }
 
   function onClick(e) {
+    var hs = e.target.closest("[data-hsel]");
+    if (hs) { e.preventDefault(); return toggleRow(Number(hs.getAttribute("data-hsel")), e.shiftKey); }
+    if (e.target.closest("[data-hsel-all]")) { e.preventDefault(); return toggleAllVisible(); }
+    if (e.target.closest(".pr-wf-hsel")) return;  // el margen de la celda del checkbox no abre el detalle
     var b = e.target.closest("button");
     if (!b) {
       var tr = e.target.closest("[data-enr]");
@@ -2592,10 +2718,11 @@
     if (act === "slack-test") return slackTest(b);
     if ((v = b.getAttribute("data-tab")) !== null) {
       tab = v;
-      if (v === "history") { historyState.detail = null; return loadHistory(); }
+      if (v === "history") { historyState.detail = null; historyState.flash = ""; clearSelection(); return loadHistory(); }
       return render();
     }
-    if ((v = b.getAttribute("data-hstatus")) !== null) { historyState.status = v; historyState.detail = null; return loadHistory(); }
+    if ((v = b.getAttribute("data-hstatus")) !== null) { historyState.status = v; historyState.detail = null; historyState.flash = ""; clearSelection(); return loadHistory(); }
+    if ((v = b.getAttribute("data-hbulk")) !== null) return bulkAction(v);
     if ((v = b.getAttribute("data-unenroll")) !== null) return unenroll(Number(v));
     if ((v = b.getAttribute("data-test-co")) !== null) return runTest(Number(v));
     if ((v = b.getAttribute("data-zoom")) !== null) {

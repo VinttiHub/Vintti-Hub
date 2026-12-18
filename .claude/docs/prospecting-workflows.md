@@ -22,7 +22,11 @@
   solo para SQL y Python.
 - **Motor con estado** (`engine.py`): cada empresa inscripta es una fila de
   `prospect_wf_enrollments` con su paso actual y `wake_at`; el log de cada paso va a
-  `prospect_wf_step_log` (pestaña Historial). El disparador por condiciones inscribe sólo en la
+  `prospect_wf_step_log` (pestaña Historial). **Desinscripción masiva** (2026-12-18, tras una
+  inscripción por error de todas las empresas viejas): en el Historial se tildan filas (Shift = rango),
+  «primeras N» o «todas»; `POST /workflows/<id>/unenroll` acepta `enrollment_ids` o
+  `{all, status, limit}` resuelto en el servidor (la lista carga sólo 300) y
+  `engine.unenroll_enrollments()` cierra en 2 queries, sólo las vivas de ese workflow. El disparador por condiciones inscribe sólo en la
   **transición no cumple → cumple** (`prospect_wf_match_state`), que es como reinscribe HubSpot.
   `tick()` corre al instante (PATCH de una empresa y webhook de Clay, acotado a esa empresa), en
   el cron horario `.github/workflows/prospecting-workflows.yml` (**prendido desde el 2026-11-03**; desde 2026-12-02 el tick horario lo corre `hub-cron-chain.yml`, porque el `schedule` de GitHub corría cada 8-20 h; ver `deployment.md`) y en

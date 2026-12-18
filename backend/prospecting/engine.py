@@ -511,6 +511,52 @@ def unenroll_record(cur, wf: dict, record_id: int, now: datetime, why: str) -> i
     return len(ids)
 
 
+def unenroll_enrollments(cur, wf: dict, enrollment_ids, now: datetime, why: str) -> int:
+    """Desinscripción masiva (Historial → «Sacar del workflow» con varias tildadas).
+    Sólo toca inscripciones de ESTE workflow que sigan vivas: un id ajeno o ya cerrado
+    no cambia. Deja en el historial de cada una el mismo registro que `_close()`, pero
+    en 2 queries en vez de 2 por fila (pueden ser miles)."""
+    ids = sorted({int(x) for x in (enrollment_ids or []) if x is not None})
+    if not ids:
+        return 0
+    cur.execute(
+        """
+        UPDATE prospect_wf_enrollments
+           SET status = 'unenrolled', finished_at = %s, wake_at = NULL, wait_deadline = NULL, last_error = NULL
+         WHERE workflow_id = %s AND id = ANY(%s) AND status IN ('active', 'waiting')
+        RETURNING id
+        """,
+        (now, wf["id"], ids),
+    )
+    closed = [r["id"] for r in cur.fetchall()]
+    if closed:
+        cur.execute(
+            """
+            INSERT INTO prospect_wf_step_log (enrollment_id, node_id, kind, summary, detail, ok, at)
+            SELECT x, NULL, 'unenrolled', %s, NULL, TRUE, %s FROM unnest(%s::bigint[]) AS x
+            """,
+            (why, now, closed),
+        )
+    return len(closed)
+
+
+def live_enrollment_ids(cur, wf: dict, status: str | None = None, limit: int | None = None) -> list:
+    """Ids de las inscripciones vivas, en el mismo orden que la lista del Historial
+    (`workflows.list_enrollments`), para «las primeras N» / «todas las del filtro»."""
+    statuses = [status] if status in ("active", "waiting") else ["active", "waiting"]
+    sql = """
+        SELECT id FROM prospect_wf_enrollments
+         WHERE workflow_id = %s AND status = ANY(%s)
+         ORDER BY enrolled_at DESC, id DESC
+    """
+    params = [wf["id"], statuses]
+    if limit:
+        sql += " LIMIT %s"
+        params.append(int(limit))
+    cur.execute(sql, params)
+    return [r["id"] for r in cur.fetchall()]
+
+
 # --------------------------------------------------------------------------- #
 # Alcance (freno de la fase de prueba)
 # --------------------------------------------------------------------------- #
