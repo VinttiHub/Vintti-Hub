@@ -902,62 +902,44 @@ def leader_update_timeoff(req_id: int):
                  WHERE id = %s
             """, (new_status, req_id))
 
-            # 3) Si pasa a APPROVED por primera vez -> descontar saldos
-            if new_status == "approved" and old_status != "approved":
-                k = str(rec["kind"] or "").lower()
-                # Sólo los días que caen en el año en curso (hora Argentina): lo que cae el
-                # año que viene no sale del saldo de este año. Los contadores se resetean en
-                # el rollover del 1-ene, que recalcula el uso del año nuevo desde los pedidos.
-                total_days = _timeoff_days_in_year(
-                    k,
+            # 3) Ajustar el contador del año en curso:
+            #    - pasa a APPROVED  -> suma los días
+            #    - deja de estar APPROVED (approved -> rejected) -> los devuelve
+            #    Antes rechazar algo ya aprobado no devolvía nada, y volver a aprobarlo
+            #    sumaba otra vez (Manu, 2026-12: contador con 1 día de más).
+            #    Sólo cuentan los días que caen en el año en curso (hora Argentina): lo que
+            #    cae el año que viene no sale del saldo de este año. Los contadores se
+            #    resetean en el rollover del 1-ene, que recalcula el uso desde los pedidos.
+            if new_status == "approved":
+                sign = 1
+            elif old_status == "approved":
+                sign = -1
+            else:
+                sign = 0
+
+            counter_col = {
+                "vacation": "vacaciones_consumidas",
+                "vintti_day": "vintti_days_consumidos",
+                "holiday": "feriados_consumidos",
+            }.get(str(rec["kind"] or "").lower())  # kinds desconocidos no descuentan
+
+            if sign and counter_col:
+                days = _timeoff_days_in_year(
+                    str(rec["kind"] or "").lower(),
                     rec["start_date"],
                     rec["end_date"],
                     _current_year_ar(),
                     is_half_day=bool(rec.get("is_half_day"))
                 )
-
-                if total_days > 0:
-                    k = str(rec["kind"] or "").lower()
-                    uid = int(rec["user_id"])
-
-                    if k == "vacation":
-                        # ✅ Nueva regla vacaciones:
-                        #   - SOLO sumar a vacaciones_consumidas
-                        #   - vacations_available será derivado en el frontend
-                        cur.execute("""
-                            UPDATE users
-                            SET
-                                vacaciones_consumidas = COALESCE(vacaciones_consumidas, 0) + %s,
-                                updated_at = NOW() AT TIME ZONE 'UTC'
-                            WHERE user_id = %s
-                        """, (total_days, uid))
-
-                    elif k == "vintti_day":
-                        # ✅ Nueva regla Vintti Day:
-                        #   - NO tocar vintti_days
-                        #   - SOLO sumar a vintti_days_consumidos
-                        cur.execute("""
-                            UPDATE users
-                               SET
-                                 vintti_days_consumidos = COALESCE(vintti_days_consumidos,0) + %s,
-                                 updated_at = NOW() AT TIME ZONE 'UTC'
-                             WHERE user_id = %s
-                        """, (total_days, uid))
-
-                    elif k == "holiday":
-                        # ✅ Nueva regla Holiday:
-                        #   - NO tocar feriados_totales
-                        #   - SOLO sumar a feriados_consumidos
-                        cur.execute("""
-                            UPDATE users
-                               SET
-                                 feriados_consumidos = COALESCE(feriados_consumidos,0) + %s,
-                                 updated_at = NOW() AT TIME ZONE 'UTC'
-                             WHERE user_id = %s
-                        """, (total_days, uid))
-                    else:
-                        # Kinds desconocidos no descuentan
-                        pass
+                if days > 0:
+                    # GREATEST(0, …): un pedido aprobado antes de un arreglo de datos puede
+                    # devolver más de lo que quedó en el contador; nunca dejarlo negativo.
+                    cur.execute(f"""
+                        UPDATE users
+                           SET {counter_col} = GREATEST(0, COALESCE({counter_col}, 0) + %s),
+                               updated_at = NOW() AT TIME ZONE 'UTC'
+                         WHERE user_id = %s
+                    """, (sign * days, int(rec["user_id"])))
 
         conn.commit()
     except Exception as e:
