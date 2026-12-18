@@ -99,6 +99,16 @@ Código en `backend/prospecting/` (`constants.py`, `store.py`, `workflows.py`) +
   "Abandoned Calendar"` (`ABANDONED_ORIGIN_DETAIL`). Esa llegada **nunca trae reunión**: se tira
   la fecha que venga (era la hora del form y, como la reunión se pisa siempre, borraba la real), y
   si el mail ya tiene reunión no se marca. Agendar después no borra la marca (fill-if-empty).
+  **Tercer Zap: Google Calendar de mia (2026-12-18)**, para las Intro Calls de Vintti AI que se
+  agendan con la página de citas de Google («vintti.ai - 30 min with Mia»), sin Calendly. *New
+  Event* → Filter (Summary) → Formatters que sacan mail/nombre/empresa/«What are you looking for»
+  de la Description → **Webhooks POST al mismo endpoint** (antes de HubSpot/Slack) con `email`,
+  `first_name`, `last_name`, `company_name`, `what_looking_for`, `meeting_datetime` (inicio del
+  evento), `event_name`, `lead_life = "MQL (AE)"` y `vintti_ai = true`, **sin `intent`**. Sin
+  código nuevo: el workflow #21 sella `date_of_meeting_scheduled` y el #13 («Meeting Scheduled -->
+  Deal created», grupo 2: `intent` vacío + `vintti_ai`) toma la rama Vintti AI → negocio en
+  `vintti_ai` / Intro Call, owner mia. Como Calendly: sin empresa no hay negocio hasta que se la
+  asignen, y un contacto existente no pisa `vintti_ai` ni `lead_life` (fill-if-empty).
 - **Desplegables con buscador (2026-11-05)**: `docs/assets/js/prospecting-select-search.js`
   (en `prospecting.html` y `prospecting-company.html`) reemplaza la lista nativa de todo
   `<select>` simple con 8+ opciones por un panel que filtra al tipear (sin acentos, por palabras,
