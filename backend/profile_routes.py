@@ -14,7 +14,17 @@ from urllib.parse import urlparse, quote
 from werkzeug.utils import secure_filename
 from utils import services
 
-BOGOTA_TZ = timezone(timedelta(hours=-5))
+# El año de vacaciones (prorrateo, uso del año, rollover del 1-ene) se decide en hora
+# Argentina (UTC-3 fijo, sin DST), igual que dashboards/datasets/_now.py::today_ar.
+ARG_TZ = timezone(timedelta(hours=-3))
+
+
+def _today_ar() -> date:
+    return datetime.now(ARG_TZ).date()
+
+
+def _current_year_ar() -> int:
+    return _today_ar().year
 LEADER_ACCESS_EMAILS = {
     "agustin@vintti.com",
     "lara@vintti.com",
@@ -214,7 +224,7 @@ def _prorated_vacation_days_for_year(start_value: Optional[Any], annual_days: fl
     except Exception:
         return annual_days
 
-    current_year = datetime.now(BOGOTA_TZ).year
+    current_year = _current_year_ar()
     if start.year < current_year:
         return annual_days
     if start.year > current_year:
@@ -235,7 +245,7 @@ def _prorated_holiday_days_for_year(start_value: Optional[Any]) -> float:
     except Exception:
         return 4
 
-    current_year = datetime.now(BOGOTA_TZ).year
+    current_year = _current_year_ar()
     if start.year < current_year:
         return 4
     if start.year > current_year:
@@ -244,10 +254,36 @@ def _prorated_holiday_days_for_year(start_value: Optional[Any]) -> float:
     quarter = ((start.month - 1) // 3) + 1
     return max(0, 5 - quarter)
 
-def _timeoff_usage_for_year(cur, user_id: int, year: int, statuses=("approved",)) -> Dict[str, float]:
+def _timeoff_days_in_year(kind: str, start_value: Any, end_value: Any, year: int, *, is_half_day: bool = False) -> float:
+    """Días de un pedido que caen dentro de `year` (recorta a 1-ene..31-dic).
+
+    Lo usan el uso por año y la aprobación del líder: un pedido de ene-2027 aprobado en
+    dic-2026 no descuenta del saldo 2026. Medio día sólo cuenta si el pedido entero cae en el año.
+    """
+    sd = start_value
+    ed = end_value
+    if isinstance(sd, str):
+        sd = datetime.strptime(sd[:10], "%Y-%m-%d").date()
+    if isinstance(ed, str):
+        ed = datetime.strptime(ed[:10], "%Y-%m-%d").date()
     year = int(year)
-    year_start = date(year, 1, 1)
-    year_end = date(year, 12, 31)
+    clipped_start = max(sd, date(year, 1, 1))
+    clipped_end = min(ed, date(year, 12, 31))
+    if clipped_end < clipped_start:
+        return 0.0
+    return float(_timeoff_total_days(
+        kind,
+        clipped_start,
+        clipped_end,
+        is_half_day=bool(is_half_day) and sd == clipped_start and ed == clipped_end,
+    ))
+
+def _timeoff_usage_for_years(cur, user_id: int, years, statuses=("approved",)) -> Dict[int, Dict[str, float]]:
+    """Uso por tipo para varios años con una sola query: {año: {kind: días}}."""
+    years = sorted({int(y) for y in years})
+    result = {y: {"vacation": 0.0, "vintti_day": 0.0, "holiday": 0.0} for y in years}
+    if not years:
+        return result
     cur.execute("""
         SELECT kind, start_date, end_date, reason, status
         FROM time_off_requests
@@ -255,44 +291,39 @@ def _timeoff_usage_for_year(cur, user_id: int, year: int, statuses=("approved",)
           AND LOWER(status) = ANY(%s)
           AND end_date >= %s
           AND start_date <= %s
-    """, (int(user_id), [str(s).lower() for s in statuses], year_start, year_end))
-    totals = {"vacation": 0.0, "vintti_day": 0.0, "holiday": 0.0}
+    """, (int(user_id), [str(s).lower() for s in statuses], date(years[0], 1, 1), date(years[-1], 12, 31)))
     for rec in cur.fetchall():
         if isinstance(rec, dict):
             row = dict(rec)
         else:
             row = dict(zip([desc[0] for desc in cur.description], rec))
         kind = str(row.get("kind") or "").lower()
-        if kind not in totals:
+        if kind not in ("vacation", "vintti_day", "holiday"):
             continue
-        clean_reason, is_half_day = _parse_timeoff_reason_meta(row.get("reason"))
-        row["reason"] = clean_reason
-        sd = row.get("start_date")
-        ed = row.get("end_date")
-        if isinstance(sd, str):
-            sd = datetime.strptime(sd, "%Y-%m-%d").date()
-        if isinstance(ed, str):
-            ed = datetime.strptime(ed, "%Y-%m-%d").date()
-        clipped_start = max(sd, year_start)
-        clipped_end = min(ed, year_end)
-        if clipped_end < clipped_start:
-            continue
-        totals[kind] += float(_timeoff_total_days(
-            kind,
-            clipped_start,
-            clipped_end,
-            is_half_day=is_half_day and sd == clipped_start and ed == clipped_end,
-        ))
-    return totals
+        _, is_half_day = _parse_timeoff_reason_meta(row.get("reason"))
+        for y in years:
+            result[y][kind] += _timeoff_days_in_year(
+                kind, row.get("start_date"), row.get("end_date"), y, is_half_day=is_half_day,
+            )
+    return result
+
+def _timeoff_usage_for_year(cur, user_id: int, year: int, statuses=("approved",)) -> Dict[str, float]:
+    return _timeoff_usage_for_years(cur, user_id, [year], statuses=statuses)[int(year)]
 
 def _timeoff_usage_for_user(cur, user_id: int, statuses=("approved",)) -> Dict[str, float]:
-    current_year = datetime.now(BOGOTA_TZ).year
+    current_year = _current_year_ar()
     return _timeoff_usage_for_year(cur, user_id, current_year, statuses=statuses)
 
 def _apply_computed_timeoff_usage(cur, row: Dict[str, Any]) -> Dict[str, Any]:
     if not row or row.get("user_id") is None:
         return row
-    usage = _timeoff_usage_for_user(cur, int(row["user_id"]), statuses=("approved",))
+    year = _current_year_ar()
+    by_year = _timeoff_usage_for_years(cur, int(row["user_id"]), [year, year + 1], statuses=("approved",))
+    usage = by_year[year]
+    # Vacaciones ya aprobadas que caen el año que viene: no salen del saldo de este año,
+    # se muestran aparte para que el líder no lea "no le quedan días".
+    row["vacaciones_proximo_anio"] = _as_day_number(by_year[year + 1]["vacation"])
+    row["vacaciones_proximo_anio_year"] = year + 1
     manual_vacation_used = float(row.get("vacaciones_consumidas") or 0)
     row["vacaciones_consumidas"] = _as_day_number(max(manual_vacation_used, usage["vacation"]))
     row["vintti_days_consumidos"] = _as_day_number(usage["vintti_day"])
@@ -437,7 +468,7 @@ def _apply_vacation_rollover_rows(cur, rows, target_year: int, *, force: bool = 
     return applied, skipped
 
 def _maybe_apply_current_year_vacation_rollover(cur):
-    current_year = datetime.now(BOGOTA_TZ).year
+    current_year = _current_year_ar()
     if current_year < VACATION_ROLLOVER_AUTO_START_YEAR:
         return {"applied": [], "skipped": [], "ran": False}
 
@@ -725,7 +756,7 @@ def admin_vacation_rollover():
     if not caller:
         return jsonify({"error": "forbidden"}), 403
 
-    today = datetime.now(BOGOTA_TZ).date()
+    today = _today_ar()
     data = request.get_json(silent=True) or {}
     target_year = _int_or_none(request.args.get("target_year") or data.get("target_year")) or today.year
     user_id = _int_or_none(request.args.get("user_id") or data.get("user_id"))
@@ -874,10 +905,14 @@ def leader_update_timeoff(req_id: int):
             # 3) Si pasa a APPROVED por primera vez -> descontar saldos
             if new_status == "approved" and old_status != "approved":
                 k = str(rec["kind"] or "").lower()
-                total_days = _timeoff_total_days(
+                # Sólo los días que caen en el año en curso (hora Argentina): lo que cae el
+                # año que viene no sale del saldo de este año. Los contadores se resetean en
+                # el rollover del 1-ene, que recalcula el uso del año nuevo desde los pedidos.
+                total_days = _timeoff_days_in_year(
                     k,
                     rec["start_date"],
                     rec["end_date"],
+                    _current_year_ar(),
                     is_half_day=bool(rec.get("is_half_day"))
                 )
 
@@ -1166,8 +1201,17 @@ def create_time_off():
                 conn.rollback()
                 return jsonify({"error": "invalid dates"}), 400
 
-            reserved_usage = _timeoff_usage_for_user(cur, int(user_id), statuses=("approved", "pending"))
+            # Se valida contra el saldo del año del pedido: un Vintti Day de ene-2027 pedido en
+            # dic-2026 se mide contra lo usado en 2027, no contra lo de 2026.
+            request_year = datetime.strptime(str(start_date)[:10], "%Y-%m-%d").year
+            current_year = _current_year_ar()
+            reserved_usage = _timeoff_usage_for_year(
+                cur, int(user_id), max(request_year, current_year), statuses=("approved", "pending"),
+            )
             available_days = _timeoff_available_for_kind(dict(requester), kind_raw, reserved_usage)
+            if request_year > current_year and kind_raw == "holiday":
+                # El año que viene ya no hay prorrateo por fecha de ingreso: 4 feriados completos.
+                available_days = 4 - reserved_usage.get("holiday", 0)
             if kind_raw in {"vintti_day", "holiday"} and requested_days > available_days:
                 conn.rollback()
                 return jsonify({

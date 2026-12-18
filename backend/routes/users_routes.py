@@ -1,7 +1,10 @@
+from datetime import date
+
 from flask import Blueprint, jsonify, request
 from psycopg2.extras import RealDictCursor
 
 from db import get_connection, users_has_color
+from profile_routes import _current_year_ar, _parse_timeoff_reason_meta, _timeoff_days_in_year
 
 bp = Blueprint('users_basic', __name__)
 
@@ -27,6 +30,36 @@ SALES_LEAD_NAME_OVERRIDES = {
     'mariano@vintti.com': 'Mariano',
     'mia@vintti.com': 'Mia Cavanagh',
 }
+
+
+def _next_year_vacation_by_user(cur):
+    """{user_id: días hábiles de vacaciones aprobadas que caen el año que viene (hora Argentina)}.
+
+    Una sola query para toda la lista; el conteo de días es el mismo que usa el perfil
+    (`profile_routes._timeoff_days_in_year`: lun-vie menos feriados y días libres de Vintti).
+    """
+    try:
+        next_year = _current_year_ar() + 1
+        cur.execute("""
+            SELECT user_id, start_date, end_date, reason
+              FROM time_off_requests
+             WHERE LOWER(kind) = 'vacation'
+               AND LOWER(status) = 'approved'
+               AND end_date >= %s
+               AND start_date <= %s
+        """, (date(next_year, 1, 1), date(next_year, 12, 31)))
+        out = {}
+        for r in cur.fetchall():
+            _, half = _parse_timeoff_reason_meta(r["reason"])
+            days = _timeoff_days_in_year("vacation", r["start_date"], r["end_date"], next_year, is_half_day=half)
+            if days > 0:
+                out[r["user_id"]] = out.get(r["user_id"], 0.0) + days
+        return out
+    except Exception:
+        # Es un dato extra: si falla, la tabla sigue cargando sin la línea de 2027.
+        import logging
+        logging.exception("next-year vacation lookup failed")
+        return {}
 
 
 @bp.route('/users')
@@ -113,8 +146,18 @@ def users_list_or_by_email():
                 cur.execute(base_select + " WHERE COALESCE(aua.is_active, TRUE) = TRUE")
 
             rows = cur.fetchall()
+            next_year_vac = _next_year_vacation_by_user(cur)
 
         conn.close()
+
+        # Vacaciones ya aprobadas que caen el año que viene: la tabla Team PTO las muestra
+        # aparte ("+X in 2027") para que no se lean como descontadas de este año.
+        next_year = _current_year_ar() + 1
+        rows = [dict(row) for row in rows]
+        for row in rows:
+            days = next_year_vac.get(row.get("user_id"), 0.0)
+            row["vacaciones_proximo_anio"] = int(days) if float(days).is_integer() else days
+            row["vacaciones_proximo_anio_year"] = next_year
 
         def _normalize_dates(row):
             for key in ("ingreso_vintti_date", "fecha_nacimiento"):

@@ -928,6 +928,14 @@ function filterAdminUsers(allUsers){
   return rows.filter((user)=> visibleIds.has(Number(user?.user_id)));
 }
 
+// Vacaciones ya aprobadas que caen el año que viene (no salen del saldo de este año).
+function nextYearVacationNote(user){
+  const days = _nz(user?.vacaciones_proximo_anio);
+  if (!(days > 0)) return "";
+  const year = user?.vacaciones_proximo_anio_year || (new Date().getFullYear() + 1);
+  return `Already booked for ${year}: ${formatDayNumber(days)} day${days === 1 ? "" : "s"}`;
+}
+
 function calcVacation(user){
   const acc  = _nz(user.vacaciones_acumuladas);
   const work = proratedVacationDaysForYear(user.ingreso_vintti_date, user.vacaciones_habiles);
@@ -1034,7 +1042,7 @@ function renderTeamPtoTable(users){
         <div class="cell t-center group-vac">${valEl(vac.work)}</div>
         <div class="cell t-center group-vac">${valEl(vac.total)}</div>
         <div class="cell t-center group-vac">${valEl(vac.used)}</div>
-        <div class="cell t-center group-vac">${valEl(vac.avail)}</div>
+        <div class="cell t-center group-vac"${nextYearVacationNote(u) ? ` title="${escapeHtml(nextYearVacationNote(u))}"` : ""}>${valEl(vac.avail)}${nextYearVacationNote(u) ? `<span class="pto-next-pill pto-next-pill--sm">+${formatDayNumber(_nz(u.vacaciones_proximo_anio))} in ${u.vacaciones_proximo_anio_year || ""}</span>` : ""}</div>
 
         <div class="cell t-center group-vd  border-l">${valEl(vd.total)}</div>
         <div class="cell t-center group-vd">${valEl(vd.used)}</div>
@@ -1648,6 +1656,8 @@ async function loadTeamPto(){
       vacaciones_acumuladas: u.vacaciones_acumuladas,
       vacaciones_habiles: u.vacaciones_habiles,
       vacaciones_consumidas: u.vacaciones_consumidas,
+      vacaciones_proximo_anio: u.vacaciones_proximo_anio,
+      vacaciones_proximo_anio_year: u.vacaciones_proximo_anio_year,
       // Vintti Days (solo consumidos)
       vintti_days_consumidos: u.vintti_days_consumidos,
       // Holidays (solo consumidos)
@@ -1692,7 +1702,7 @@ function fmtDateShort(s){
   if (!s) return "";
   const d = parseISODateLocal(s);
   if (!d) return s;
-  return d.toLocaleDateString(undefined, { weekday:"short", month:"short", day:"2-digit" });
+  return d.toLocaleDateString(undefined, { weekday:"short", month:"short", day:"2-digit", year:"numeric" });
 }
 function daysInclusive(a, b){
   const da = parseISODateLocal(a), db = parseISODateLocal(b);
@@ -3171,7 +3181,7 @@ function fmtDateNice(s){
   if (!s) return "";
   const d = parseISODateLocal(s);
   if (!d) return String(s);
-  return d.toLocaleDateString(undefined, { weekday:"short", month:"short", day:"2-digit" });
+  return d.toLocaleDateString(undefined, { weekday:"short", month:"short", day:"2-digit", year:"numeric" });
 }
 function diffDaysInclusive(a, b){
   const da = parseISODateLocal(a), db = parseISODateLocal(b);
@@ -3374,6 +3384,8 @@ function renderBalances({
   vacaciones_acumuladas = 0,
   vacaciones_habiles = 0,
   vacaciones_consumidas = 0,
+  vacaciones_proximo_anio = 0,
+  vacaciones_proximo_anio_year = null,
   // VINTTI DAYS
   vintti_days_consumidos = 0,
   // HOLIDAYS
@@ -3430,6 +3442,9 @@ function renderBalances({
       </div>
       <div class="cell t-right">
         <span class="kpi chip">${formatDayNumber(availVac)} Days</span>
+        ${nextYearVacationNote({ vacaciones_proximo_anio, vacaciones_proximo_anio_year })
+          ? `<span class="pto-next-pill" title="Approved for next year. These days come out of next year's balance, not this one.">+${formatDayNumber(_nz(vacaciones_proximo_anio))} already booked for ${vacaciones_proximo_anio_year || (new Date().getFullYear() + 1)}</span>`
+          : ""}
       </div>
     </div>
 
@@ -3472,6 +3487,8 @@ async function loadBalances(uid){
       vacaciones_acumuladas: u.vacaciones_acumuladas,
       vacaciones_habiles: u.vacaciones_habiles,
       vacaciones_consumidas: u.vacaciones_consumidas,
+      vacaciones_proximo_anio: u.vacaciones_proximo_anio,
+      vacaciones_proximo_anio_year: u.vacaciones_proximo_anio_year,
       vintti_days_consumidos: u.vintti_days_consumidos,
       feriados_consumidos: u.feriados_consumidos
     });

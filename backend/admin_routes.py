@@ -43,7 +43,7 @@ def _prorated_vacation_days_for_year(start_value: Optional[str], annual_days: fl
     except (TypeError, ValueError):
         return annual_days
 
-    current_year = datetime.now(BOGOTA_TZ).year
+    current_year = (datetime.now(timezone.utc) - timedelta(hours=3)).year  # hora Argentina, como profile_routes
     if start.year < current_year:
         return annual_days
     if start.year > current_year:
