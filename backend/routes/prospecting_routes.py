@@ -1458,7 +1458,38 @@ def zapier_calendly():
     except ValueError as exc:
         return jsonify({"action": "error", "error": str(exc)}), 400
     result["is_dummy"] = is_dummy
+    if result.get("contact_id") and not is_dummy:
+        _push_contact_to_hubspot_async(result["contact_id"])
     return jsonify(_json_safe(result))
+
+
+def _push_contact_to_hubspot_async(contact_id: int) -> None:
+    """Calendly / Google Calendar (2026-12-18, pedido de la owner): el contacto entra al Hub y,
+    ya commiteado, viaja a HubSpot al instante en vez de esperar al cron de :15/:45. Así los Zaps
+    no necesitan su paso «HubSpot · Create or Update Contact». Mismo envío que el cron (busca por
+    email, nunca dummies; sin HUBSPOT_CONTACT_PUSH_ENABLED corre en seco). En un hilo y nunca
+    levanta: si falla, lo manda el cron. Con `contact_id` el envío no filtra @vintti.com: acá sí."""
+    import threading
+
+    def _run():
+        try:
+            from prospecting import hubspot_contacts_push as hs_push
+            conn = get_connection()
+            try:
+                with conn.cursor(cursor_factory=RealDictCursor) as cur:
+                    cur.execute("SELECT LOWER(COALESCE(email, '')) AS email FROM prospect_contacts WHERE id = %s",
+                                (contact_id,))
+                    row = cur.fetchone()
+                email = (row or {}).get("email") or ""
+                if not email or email.endswith("@vintti.com") or email.endswith(".vintti.com"):
+                    return
+                hs_push.push(conn, dry_run=False, contact_id=contact_id, limit=1)
+            finally:
+                conn.close()
+        except Exception as exc:  # noqa: BLE001 — efecto secundario: nunca rompe la llegada
+            print(f"[zapier→hubspot] contacto {contact_id}: {exc}")
+
+    threading.Thread(target=_run, daemon=True).start()
 
 
 @bp.get("/inbound")

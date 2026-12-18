@@ -109,6 +109,12 @@ Código en `backend/prospecting/` (`constants.py`, `store.py`, `workflows.py`) +
   Deal created», grupo 2: `intent` vacío + `vintti_ai`) toma la rama Vintti AI → negocio en
   `vintti_ai` / Intro Call, owner mia. Como Calendly: sin empresa no hay negocio hasta que se la
   asignen, y un contacto existente no pisa `vintti_ai` ni `lead_life` (fill-if-empty).
+  **Del Hub a HubSpot al instante (2026-12-18)**: todo lo que entra por esta ruta (Calendly y
+  Google Calendar) entra primero al Hub y, después del commit, `_push_contact_to_hubspot_async`
+  corre en un hilo `hubspot_contacts_push.push(contact_id=…)`: el mismo envío que el cron (por
+  email, sin dummies ni @vintti.com, sin `HUBSPOT_CONTACT_PUSH_ENABLED` en seco), nunca levanta
+  y, si falla, lo manda el cron. Por eso los Zaps ya no llevan el paso «HubSpot · Create or
+  Update Contact». Los negocios siguen esperando `MIN_AGE_HOURS` del envío de negocios.
 - **Desplegables con buscador (2026-11-05)**: `docs/assets/js/prospecting-select-search.js`
   (en `prospecting.html` y `prospecting-company.html`) reemplaza la lista nativa de todo
   `<select>` simple con 8+ opciones por un panel que filtra al tipear (sin acentos, por palabras,
