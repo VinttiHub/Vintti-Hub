@@ -26,7 +26,12 @@ import os
 import sys
 from datetime import date
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+_BACKEND = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, _BACKEND)
+
+from dotenv import load_dotenv  # noqa: E402
+
+load_dotenv(os.path.join(_BACKEND, ".env"))  # RDS_PASSWORD, igual que app.py
 
 from psycopg2.extras import RealDictCursor  # noqa: E402
 
