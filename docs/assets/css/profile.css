@@ -5568,8 +5568,7 @@ input:focus, select:focus, textarea:focus{
   justify-content: center;
   gap: 14px;
 }
-#balancesTable .pto-next-pill,
-#teamPtoTable .pto-next-pill{
+#balancesTable .pto-next-pill{
   display: inline-flex;
   align-items: center;
   padding: 6px 12px;
@@ -5581,9 +5580,4 @@ input:focus, select:focus, textarea:focus{
   color: var(--vac-text, #6b0b5b);
   background: var(--vac-bg, color-mix(in oklab, #6b0b5b 10%, #fff));
   border: 1px solid var(--vac-border, color-mix(in oklab, #6b0b5b 28%, #fff));
-}
-#teamPtoTable .cell:has(.pto-next-pill){ gap: 6px; }
-#teamPtoTable .pto-next-pill--sm{
-  padding: 2px 7px;
-  font-size: 11px;
 }

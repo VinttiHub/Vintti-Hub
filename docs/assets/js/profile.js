@@ -933,7 +933,7 @@ function nextYearVacationNote(user){
   const days = _nz(user?.vacaciones_proximo_anio);
   if (!(days > 0)) return "";
   const year = user?.vacaciones_proximo_anio_year || (new Date().getFullYear() + 1);
-  return `Already booked for ${year}: ${formatDayNumber(days)} day${days === 1 ? "" : "s"}`;
+  return `${formatDayNumber(days)} day${days === 1 ? "" : "s"} already approved for ${year}. They come out of ${year}'s balance, not this year's.`;
 }
 
 function calcVacation(user){
@@ -1042,7 +1042,7 @@ function renderTeamPtoTable(users){
         <div class="cell t-center group-vac">${valEl(vac.work)}</div>
         <div class="cell t-center group-vac">${valEl(vac.total)}</div>
         <div class="cell t-center group-vac">${valEl(vac.used)}</div>
-        <div class="cell t-center group-vac"${nextYearVacationNote(u) ? ` title="${escapeHtml(nextYearVacationNote(u))}"` : ""}>${valEl(vac.avail)}${nextYearVacationNote(u) ? `<span class="pto-next-pill pto-next-pill--sm">+${formatDayNumber(_nz(u.vacaciones_proximo_anio))} in ${u.vacaciones_proximo_anio_year || ""}</span>` : ""}</div>
+        <div class="cell t-center group-vac">${valEl(vac.avail)}</div>
 
         <div class="cell t-center group-vd  border-l">${valEl(vd.total)}</div>
         <div class="cell t-center group-vd">${valEl(vd.used)}</div>
@@ -1656,8 +1656,6 @@ async function loadTeamPto(){
       vacaciones_acumuladas: u.vacaciones_acumuladas,
       vacaciones_habiles: u.vacaciones_habiles,
       vacaciones_consumidas: u.vacaciones_consumidas,
-      vacaciones_proximo_anio: u.vacaciones_proximo_anio,
-      vacaciones_proximo_anio_year: u.vacaciones_proximo_anio_year,
       // Vintti Days (solo consumidos)
       vintti_days_consumidos: u.vintti_days_consumidos,
       // Holidays (solo consumidos)
@@ -3443,7 +3441,7 @@ function renderBalances({
       <div class="cell t-right">
         <span class="kpi chip">${formatDayNumber(availVac)} Days</span>
         ${nextYearVacationNote({ vacaciones_proximo_anio, vacaciones_proximo_anio_year })
-          ? `<span class="pto-next-pill" title="Approved for next year. These days come out of next year's balance, not this one.">+${formatDayNumber(_nz(vacaciones_proximo_anio))} already booked for ${vacaciones_proximo_anio_year || (new Date().getFullYear() + 1)}</span>`
+          ? `<span class="pto-next-pill" title="Approved for next year. These days come out of next year's balance, not this one.">${formatDayNumber(_nz(vacaciones_proximo_anio))} day${_nz(vacaciones_proximo_anio) === 1 ? "" : "s"} booked for ${vacaciones_proximo_anio_year || (new Date().getFullYear() + 1)}</span>`
           : ""}
       </div>
     </div>
