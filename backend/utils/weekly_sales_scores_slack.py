@@ -7,7 +7,8 @@ el que cambió es uno de los dos: nunca contar SQLs con otra query acá.
 
   - Weekly Recap  = semana anterior, lunes a domingo, con empresa — Scheduled By.
   - Monthly Recap = del día 1 del mes del domingo anterior hasta ese domingo:
-                    Top Bookers con medallas y NextGen vs VinttiKids (`panels.TEAMS`).
+                    Top Bookers con medallas y NextGen vs VinttiKids (`panels.team_map()`:
+                    el líder en el Hub, como los paneles por equipo).
 
 El cron pega cada hora de lunes a miércoles: sale con la primera corrida desde el lunes
 07:00 AR y, si GitHub se salteó el lunes, el martes o miércoles (del jueves en adelante,
@@ -97,8 +98,9 @@ def _ranking(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     return ranked
 
 
-def _team_counts(rows: List[Dict[str, Any]]) -> Dict[str, int]:
-    return {key: sum(1 for r in rows if (r.get("scheduled_by") or "").lower() in panels.TEAMS[key])
+def _team_counts(rows: List[Dict[str, Any]], team_of: Dict[str, str]) -> Dict[str, int]:
+    """SQLs por equipo; `team_of` = panels.team_map() (email → clave de equipo)."""
+    return {key: sum(1 for r in rows if team_of.get((r.get("scheduled_by") or "").lower()) == key)
             for key, _ in TEAM_LABELS}
 
 
@@ -108,7 +110,7 @@ PART_SEP = "\n\u2063PART\u2063\n"
 
 
 def build_text(hoy: date, week_rows: List[Dict[str, Any]], month_rows: List[Dict[str, Any]],
-               per: Dict[str, date]) -> str:
+               per: Dict[str, date], team_of: Dict[str, str]) -> str:
     # Fecha y W = el lunes de esta semana, aunque una corrida atrasada lo mande mar/mié.
     lunes = per["week_to"] + timedelta(days=1)
     iso_week = lunes.isocalendar()[1]  # como el mensaje manual: W46 = lunes 9-nov
@@ -131,7 +133,7 @@ def build_text(hoy: date, week_rows: List[Dict[str, Any]], month_rows: List[Dict
             monthly.append(f"{medal} {_who(p['row'])} — {p['n']} SQLs")
     parts.append("\n".join(monthly))
 
-    teams = _team_counts(month_rows)
+    teams = _team_counts(month_rows, team_of)
     (k1, l1), (k2, l2) = TEAM_LABELS
     parts.append(f":crossed_swords: *{l1}: {teams[k1]} SQLs*  VS  *{l2}: {teams[k2]} SQLs*")
     parts.append("*Let's keep the momentum going!* :rocket:")
@@ -180,6 +182,7 @@ def run_weekly_sales_scores(dry_run: bool = False, force: bool = False,
         with conn, conn.cursor(cursor_factory=RealDictCursor) as cur:
             _ensure_schema(cur)
             month_rows = panels.sqls_by_bdr(cur, per["month_from"], per["month_to"])["rows"]
+            team_of = panels.team_map(cur)
     finally:
         conn.close()
     wf, wt = per["week_from"].isoformat(), per["week_to"].isoformat()
@@ -193,12 +196,12 @@ def run_weekly_sales_scores(dry_run: bool = False, force: bool = False,
         finally:
             conn.close()
 
-    text = build_text(hoy, week_rows, month_rows, per)
+    text = build_text(hoy, week_rows, month_rows, per, team_of)
     result: Dict[str, Any] = {
         "date": hoy.isoformat(), "channel": SLACK_CHANNEL_ID,
         "periods": {k: v.isoformat() for k, v in per.items()},
         "week_sqls": len(week_rows), "month_sqls": len(month_rows),
-        "teams": _team_counts(month_rows), "text": text, "posted": False,
+        "teams": _team_counts(month_rows, team_of), "text": text, "posted": False,
     }
 
     if dry_run:

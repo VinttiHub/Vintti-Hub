@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from datetime import date
 
-from prospecting.constants import BDR_ROLE_PATTERN, NOT_ICP_REASONS
+from prospecting.constants import BDR_ROLE_PATTERN, NOT_ICP_REASONS, TEAM_LEADS
 
 # --------------------------------------------------------------------------- #
 # SQLs by BDR — réplica del reporte de HubSpot (filtros de la owner, 2026-11-06)
@@ -23,6 +23,8 @@ EXCLUDED_SCHEDULERS = (
     "valentinacadirola@vintti.com", # Valentina Cadirola
 )
 # Equipos con su propio panel: «Scheduled By es cualquiera de …» del reporte de HubSpot.
+# Desde 2026-12-17 es sólo RESPALDO: el equipo sale de `users.lider` (team_map()); esta lista
+# cuenta para quien no tiene a Ana/Justo de líder en el Hub (los que ya no son BDR: Abril…).
 TEAMS = {
     # «SQLs by BDR - VinttiKids» (2026-11-06)
     "vinttikids": (
@@ -71,9 +73,9 @@ def sqls_by_bdr(cur, date_from: date | None, date_to: date | None, team: str | N
       4. Meeting Date & Time conocido (HubSpot: > 01-01-2026; acá lo corta Desde/Hasta).
       5. Algún negocio asociado con SQL Date (Deal): su fecha es la dimensión.
     Un contacto con varios negocios cuenta una vez por SQL Date distinta (como HubSpot).
-    Con `team`, además Scheduled By tiene que ser de ese equipo (TEAMS)."""
+    Con `team`, además Scheduled By tiene que ser de ese equipo (team_members())."""
     where, params = [], []
-    members = list(TEAMS[team]) if team else None
+    members = team_members(cur, team) if team else None
     if members:
         where.append("LOWER(ct.props->>'scheduled_by') = ANY(%s)")
         params.append(members)
@@ -132,6 +134,7 @@ def sqls_by_bdr(cur, date_from: date | None, date_to: date | None, team: str | N
     return {
         "rows": rows,
         "people_order": people_order(cur),
+        "roster": roster(cur, team, EXCLUDED_SCHEDULERS),
         "definition": {
             "excluded_schedulers": list(EXCLUDED_SCHEDULERS),
             "internal_domains": list(INTERNAL_DOMAINS),
@@ -148,9 +151,9 @@ def intro_calls(cur, date_from: date | None, date_to: date | None, team: str | N
       2. Contacto fuera del segmento Internal Team (email de INTERNAL_DOMAINS).
       3. Meeting Date & Time conocido (HubSpot: dentro de 2026; acá lo corta Desde/Hasta).
       4. Date of Meeting Scheduled conocido: es la dimensión.
-    Sin negocios: un contacto, una intro call. Con `team`, Scheduled By ∈ TEAMS[team]."""
+    Sin negocios: un contacto, una intro call. Con `team`, Scheduled By ∈ team_members()."""
     where, params = [], []
-    members = list(TEAMS[team]) if team else None
+    members = team_members(cur, team) if team else None
     if members:
         where.append("LOWER(ct.props->>'scheduled_by') = ANY(%s)")
         params.append(members)
@@ -198,6 +201,7 @@ def intro_calls(cur, date_from: date | None, date_to: date | None, team: str | N
     return {
         "rows": rows,
         "people_order": people_order(cur),
+        "roster": roster(cur, team, EXCLUDED_SCHEDULERS),
         "definition": {
             "excluded_schedulers": list(EXCLUDED_SCHEDULERS),
             "internal_domains": list(INTERNAL_DOMAINS),
@@ -223,7 +227,7 @@ def lead_quality(cur, date_from: date | None, date_to: date | None, team: str | 
       3. Scheduled By conocido y fuera de LQ_EXCLUDED_SCHEDULERS.
       4. Meeting Date & Time conocido (es la dimensión)."""
     where, params = [], []
-    members = list(TEAMS[team]) if team else None
+    members = team_members(cur, team) if team else None
     if members:
         where.append("LOWER(ct.props->>'scheduled_by') = ANY(%s)")
         params.append(members)
@@ -273,6 +277,7 @@ def lead_quality(cur, date_from: date | None, date_to: date | None, team: str | 
         "rows": rows,
         "people_order": people_order(cur),
         "reasons": list(MQL_LOST_REASONS),  # orden fijo = color fijo por motivo
+        "roster": roster(cur, team, LQ_EXCLUDED_SCHEDULERS),
         "definition": {
             "excluded_schedulers": list(LQ_EXCLUDED_SCHEDULERS),
             "internal_domains": [],
@@ -487,10 +492,7 @@ def _names(cur, emails: list[str]) -> list[str]:
 # --------------------------------------------------------------------------- #
 # Líder de cada equipo: la fila «Ana» / «Justo» de la planilla. Quién es de cada equipo sale de
 # `users.lider` (2026-11-30): una BDR nueva que da de alta Ana entra sola, sin tocar TEAMS.
-TEAM_LEADS = (
-    {"key": "vinttikids", "lead": "Ana", "team": "VinttiKids", "email": "ana@vintti.com"},
-    {"key": "nextgen", "lead": "Justo", "team": "NextGen", "email": "justo@vintti.com"},
-)
+# TEAM_LEADS vive en constants.py (lo valida rules.py para el token `team:<key>`).
 
 
 def team_bdrs(cur) -> list[dict]:
@@ -521,6 +523,36 @@ def team_bdrs(cur) -> list[dict]:
         (BDR_ROLE_PATTERN, [t["email"] for t in TEAM_LEADS]),
     )
     return [dict(r) for r in cur.fetchall()]
+
+
+def team_map(cur, bdrs: list[dict] | None = None) -> dict:
+    """{email: clave de equipo}. Gana el líder actual en el Hub (`users.lider`, team_bdrs());
+    la lista fija TEAMS queda para quien no tiene a Ana/Justo de líder (ya no es BDR).
+    Misma regla en todos los paneles por equipo, Outbound Review y el Slack semanal."""
+    if bdrs is None:
+        bdrs = team_bdrs(cur)
+    key_of_lead = {t["email"]: t["key"] for t in TEAM_LEADS}
+    out = {e: k for k, members in TEAMS.items() for e in members}
+    out.update({b["email"]: key_of_lead[b["lead_email"]] for b in bdrs})
+    return out
+
+
+def roster(cur, team: str | None = None, excluded=()) -> list[dict]:
+    """BDRs activos que el panel muestra AUNQUE no tengan filas (con 0), para ver que están y en
+    qué equipo (2026-12-17). Con `team`, sólo los de ese equipo (team_members); sin los que el
+    panel deja afuera (`excluded`, p. ej. EXCLUDED_SCHEDULERS)."""
+    from prospecting.store import list_bdrs
+    members = set(team_members(cur, team)) if team else None
+    return [{"email": b["email"], "name": b["name"] or b["email"]}
+            for b in list_bdrs(cur)
+            if b["email"] not in excluded and (members is None or b["email"] in members)]
+
+
+def team_members(cur, team: str) -> list[str]:
+    """Emails del equipo `team` según team_map() (activos o no: la historia sigue contando)."""
+    return sorted(e for e, k in team_map(cur).items() if k == team)
+
+
 # Lead Source de la EMPRESA del contacto → fila de «Prospecting & Workflows». Clave en
 # minúsculas. «MKT workflows» y «Comeback workflows» quedan PENDIENTES (2026-11-30): en la
 # base no hay ningún valor que los identifique; las variantes «Recycle …» tampoco están
@@ -627,10 +659,8 @@ def outbound_review(cur, date_from: date | None = None, date_to: date | None = N
         )
         extra = {r["contact_id"]: dict(r) for r in cur.fetchall()}
     bdrs = team_bdrs(cur)
-    key_of_lead = {t["email"]: t["key"] for t in TEAM_LEADS}
     # Equipo de cada fila: el líder actual en el Hub; si ya no es BDR, la lista fija de TEAMS.
-    team_of = {e: k for k, members in TEAMS.items() for e in members}
-    team_of.update({b["email"]: key_of_lead[b["lead_email"]] for b in bdrs})
+    team_of = team_map(cur, bdrs)
     rows = []
     for kind, src in (("intro", intros), ("sql", sqls), ("timing", timings)):
         for r in src:

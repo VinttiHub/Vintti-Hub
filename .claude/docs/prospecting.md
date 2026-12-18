@@ -495,9 +495,19 @@ Código en `backend/prospecting/` (`constants.py`, `store.py`, `workflows.py`) +
   con HubSpot (ene–nov 2026: 6/8/12/12/19/14/14/6/9/16/2). **No hay datos antes de dic-2025**: «SQL
   Date» arranca el 25-11-2025. Cada BDR tiene un color fijo en el ranking (`PALETTE`, por email).
   **SQLs by BDR · VinttiKids** = el mismo panel con `team="vinttikids"`: además Scheduled By ∈
-  `panels.TEAMS["vinttikids"]` (abril, victoria, valeria, catalina, joel, bartolome, marcos). Un
-  equipo nuevo = una entrada en `TEAMS` + una en `PANELS` y en el `PANELS` del front. Ídem
-  **NextGen** (`TEAMS["nextgen"]`). **El color de cada persona es el mismo en todos los paneles**:
+  `panels.team_members(cur, "vinttikids")`. Ídem **NextGen**. **Equipos (2026-12-17)**: salen
+  del líder del Dream Team (`users.lider`, `panels.team_map()`): Anita (ana@) = VinttiKids, Justo = NextGen
+  (`constants.TEAM_LEADS`); la lista fija `panels.TEAMS` es sólo respaldo para quien no tiene a
+  Ana/Justo de líder (los que ya no son BDR: Abril, Victoria…). Misma regla en Intro calls / Lead
+  Quality por equipo, Outbound Review, el export y el Slack de Weekly Sales Scores. Un BDR que no
+  aparece se arregla en **Configuración → «Equipos de BDRs»** (`GET/PATCH /prospecting/bdr-teams`,
+  `_can_configure`): escribe `users.lider` (también mueve Dream Team, PTO y offboarding); no hay
+  «quitar equipo» (lider NULL rompe aprobaciones de PTO). Un equipo nuevo = una entrada en
+  `TEAM_LEADS` + sus paneles en `PANELS` (back y front).
+  **Roster (2026-12-17)**: SQLs / Intro calls / Lead Quality x BDR (general y por equipo) mandan
+  `roster` = BDRs activos (`panels.roster()`: `store.list_bdrs`, del equipo si hay `team`, sin los
+  excluidos del panel); el front (`CountByBdr`) los muestra con 0 al final del mapa de calor y en
+  el filtro de BDRs aunque no tengan filas. Quien no tiene SQLs no tiene color (`people_order`): gris. **El color de cada persona es el mismo en todos los paneles**:
   sale de `people_order` (quienes tienen algún SQL, por fecha de su primer SQL; 24 colores en `PALETTE`), no de las filas
   del panel; alguien nuevo va al final y no corre a nadie.
   **Weekly Sales Scores** (Slack, lunes 07:00 AR) usa `sqls_by_bdr` y `TEAMS`: cambiar el panel cambia el mensaje (ver `notifications.md`).

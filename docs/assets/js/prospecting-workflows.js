@@ -100,6 +100,24 @@
   function bdrChoices() {
     return P.options().bdrs.map(function (b) { return { value: b.email, label: b.name || b.email }; });
   }
+  /* «Rotar registro al propietario» por equipo (2026-12-17): `team:<key>` se resuelve al correr
+     con los BDRs activos cuyo líder (Dream Team) es el del equipo (engine.rotation_owners). */
+  function teamChoices() {
+    return (P.options().bdr_teams || []).map(function (t) {
+      return { value: "team:" + t.key, label: t.team + " (" + t.lead + ") · " + (t.members || []).length + " BDRs", team: t };
+    });
+  }
+  function rotateSummary(owners) {
+    owners = owners || [];
+    var teams = teamChoices(), seen = {}, names = [];
+    owners.forEach(function (o) {
+      var t = teams.filter(function (c) { return c.value === o; })[0];
+      if (t) { names.push(t.team.team); (t.team.members || []).forEach(function (e) { seen[e] = 1; }); }
+      else seen[o] = 1;
+    });
+    return "Reparte entre " + Object.keys(seen).length + " BDRs por turnos" +
+      (names.length ? " (equipo " + names.join(" + ") + ")" : "");
+  }
   /* Para FILTRAR (condiciones y ramas) también los que ya no son BDR pero todavía tienen
      empresas o contactos a su nombre (Victoria, Abril…). Para asignar, sólo los activos. */
   function filterChoices(f) {
@@ -217,7 +235,7 @@
       case "set":
         var v = f && (f.type === "enum" || f.type === "owner") ? choiceLabel(f, a.value) : f && f.type === "date" ? fmtFecha(a.value) : a.value;
         return "Define <strong>" + esc(label) + "</strong> como <em>" + esc(v || "—") + "</em>";
-      case "rotate_owner": return "Reparte entre " + (a.owners || []).length + " BDRs por turnos";
+      case "rotate_owner": return esc(rotateSummary(a.owners));
       case "associate_company": return "Asocia el contacto con la empresa de su dominio de email";
       case "create_todo": return "Crea un To-Do: <em>" + esc(a.text || "—") + "</em>";
       case "send_email": return "Manda un mail: <em>" + esc(a.subject || "—") + "</em>";
@@ -2070,6 +2088,8 @@
           "Si ya está asociado (lo normal cuando el BDR lo carga desde la empresa), no cambia nada y lo deja anotado.</p>";
       case "rotate_owner":
         return '<div class="pr-wf-full"><span class="pr-wf-lbl">Entre</span>' + chips(bdrChoices(), a.owners || [], 'data-achip="owners" data-node="' + id + '"') +
+          (teamChoices().length ? '<span class="pr-wf-lbl">O por equipo</span>' + chips(teamChoices(), a.owners || [], 'data-achip="owners" data-node="' + id + '"') +
+            '<p class="pr-note">El equipo se arma al correr con los BDRs activos cuyo líder es Anita / Justo: un BDR nuevo del equipo entra solo. Se puede combinar con BDRs sueltos.</p>' : "") +
           '<label class="pr-check"><input type="checkbox" data-a="only_if_empty" data-node="' + id + '"' + (a.only_if_empty ? " checked" : "") + dis() + "> Sólo si no tiene owner</label></div>";
       case "create_todo":
         return '<div class="pr-wf-full"><span class="pr-wf-lbl">Para</span><select class="pr-filter__input" data-a="assignee" data-node="' + id + '"' + dis() + ">" +

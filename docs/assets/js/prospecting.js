@@ -1036,6 +1036,51 @@
     }).catch(function (e) { $("prDrawerBody").innerHTML = '<p class="pr-note">' + esc(e.message) + "</p>"; });
   }
 
+  /* Configuración → «Equipos de BDRs» (2026-12-17). El equipo sale del líder del Dream Team
+     (users.lider): Ana = VinttiKids, Justo = NextGen. Los paneles por equipo, Outbound Review,
+     el Slack semanal y «Rotar registro» por equipo leen eso. Cambiar acá escribe users.lider. */
+  function showBdrTeams() {
+    drawerSave = null;
+    $("prDrawerEyebrow").textContent = "Configuración";
+    $("prDrawerTitle").textContent = "Equipos de BDRs";
+    $("prDrawer").classList.add("pr-drawer--wide");
+    $("prDrawerSub").textContent = "Each BDR's team comes from their leader in Vintti Dream Team. Changing it here changes their leader there too.";
+    $("prDrawerFoot").hidden = true;
+    $("prDrawerBody").innerHTML = '<p class="pr-note">Cargando…</p>';
+    openDrawer();
+    api("/prospecting/bdr-teams").then(function (r) {
+      var teams = r.teams || [];
+      var rows = (r.bdrs || []).slice().sort(function (a, b) {
+        return (a.team ? 1 : 0) - (b.team ? 1 : 0) || String(a.name || a.email).localeCompare(String(b.name || b.email), "es");
+      });
+      var missing = rows.filter(function (b) { return !b.team; }).length;
+      $("prDrawerBody").innerHTML =
+        '<p class="pr-note">' + (missing
+          ? "<strong>" + missing + " BDR" + (missing === 1 ? "" : "s") + " sin equipo</strong>: no salen en los paneles por equipo ni en «Rotar registro» por equipo hasta que les asignes uno."
+          : "Todos los BDRs activos tienen equipo.") + "</p>" +
+        '<table class="pr-table pr-bdrteams" style="margin-top:12px"><thead><tr><th>BDR</th><th>Email</th><th>Líder actual</th><th>Equipo</th></tr></thead><tbody>' +
+        rows.map(function (b) {
+          return "<tr><td><strong>" + esc(b.name || b.email) + "</strong>" + (b.team ? "" : ' <span class="pr-note">· sin equipo</span>') + "</td>" +
+            "<td>" + esc(b.email) + "</td><td>" + esc(b.lead_name || "—") + "</td>" +
+            '<td><select class="pr-filter__input" data-bdr-team="' + esc(b.email) + '">' +
+              (b.team ? "" : '<option value="" selected>Elegir…</option>') +
+              teams.map(function (t) {
+                return '<option value="' + esc(t.key) + '"' + (t.key === b.team ? " selected" : "") + ">" + esc(t.team + " (" + t.lead + ")") + "</option>";
+              }).join("") + "</select></td></tr>";
+        }).join("") + "</tbody></table>";
+      $("prDrawerBody").querySelectorAll("[data-bdr-team]").forEach(function (sel) {
+        sel.onchange = function () {
+          if (!sel.value) return;
+          sel.disabled = true;
+          api("/prospecting/bdr-teams", { method: "PATCH", body: JSON.stringify({ email: sel.getAttribute("data-bdr-team"), team: sel.value }) })
+            .then(function () { toast("Listo: equipo y líder actualizados."); return refreshOptions(); })
+            .then(showBdrTeams)
+            .catch(function (e) { sel.disabled = false; alert(e.message); });
+        };
+      });
+    }).catch(function (e) { $("prDrawerBody").innerHTML = '<p class="pr-note">' + esc(e.message) + "</p>"; });
+  }
+
   // Si la fila tiene un valor que ya no está en la lista (dato viejo), igual se muestra.
   function withCurrent(list, current) {
     if (!current) return list;
@@ -2102,7 +2147,7 @@
     $("prDrawer").setAttribute("aria-hidden", "false");
   }
   function closeDrawer() {
-    $("prDrawer").classList.remove("is-open");
+    $("prDrawer").classList.remove("is-open", "pr-drawer--wide");
     $("prDrawer").setAttribute("aria-hidden", "true");
     $("prDrawerSave").textContent = "Save";  // el panel de filtros avanzados lo cambia a «Apply»
     drawerSave = null;
@@ -3147,6 +3192,7 @@
     $("prDrawerSave").addEventListener("click", function () { if (drawerSave) drawerSave(); });
     $("prTestBtn").addEventListener("click", showTestPanel);
     $("prBdrIdsBtn").addEventListener("click", showBdrIds);
+    $("prBdrTeamsBtn").addEventListener("click", showBdrTeams);
     $("prDeletedBtn").addEventListener("click", showDeleted);
     $("prPropsBtn").addEventListener("click", function () {
       if (window.ProspectingProperties) window.ProspectingProperties.open();
@@ -3163,7 +3209,7 @@
       ME = me;
       $("prApp").hidden = false;
       $("prPropsBtn").hidden = !me.can_edit_properties;
-      ["prBdrIdsBtn", "prTestBtn", "prDeletedBtn"].forEach(function (id) { $(id).hidden = !me.can_configure; });
+      ["prBdrIdsBtn", "prBdrTeamsBtn", "prTestBtn", "prDeletedBtn"].forEach(function (id) { $(id).hidden = !me.can_configure; });
       if (me.sees_dummies) $("prFDummyWrap").hidden = false;
       bind();
       bindContacts();

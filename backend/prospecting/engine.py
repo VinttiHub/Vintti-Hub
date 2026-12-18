@@ -49,6 +49,7 @@ from prospecting.constants import (
     DELAYS,
     MAX_STEPS_PER_RUN,
     TEST_EMAIL,
+    TEAM_TOKEN_PREFIX,
     TEST_SLACK_CHANNEL,
     TIMEZONE,
     WEEKDAYS,
@@ -878,6 +879,29 @@ class Ctx:
         return f"workflow:{self.wf.get('id') or 'prueba'}"
 
 
+def rotation_owners(cur, owners) -> list:
+    """Emails entre los que reparte «Rotar registro al propietario», en orden.
+
+    `owners` mezcla emails sueltos y tokens `team:<key>` (2026-12-17): el token se resuelve
+    AL CORRER con los BDRs activos cuyo líder es el de ese equipo (panels.team_members ∩
+    store.list_bdrs), así un BDR nuevo del equipo entra solo. Sin duplicados."""
+    from prospecting import panels
+    out, seen, active = [], set(), None
+    for o in owners or []:
+        o = str(o or "").strip().lower()
+        if o.startswith(TEAM_TOKEN_PREFIX):
+            if active is None:
+                active = {b["email"] for b in store.list_bdrs(cur)}
+            emails = [e for e in panels.team_members(cur, o[len(TEAM_TOKEN_PREFIX):]) if e in active]
+        else:
+            emails = [o] if o else []
+        for e in emails:
+            if e not in seen:
+                seen.add(e)
+                out.append(e)
+    return out
+
+
 def describe_action(obj: str, a: dict) -> str:
     t = a.get("type")
     if ACTIONS.get(t, {}).get("field"):
@@ -967,9 +991,11 @@ def run_action(cur, a: dict, row: dict, ctx: Ctx) -> dict:
         if t == "rotate_owner":
             target, key = obj, OBJECTS[obj]["owner_field"]
             field = OBJECTS[obj]["fields"][key]
-            owners = list(a.get("owners") or [])
             if a.get("only_if_empty") and row.get(key):
                 return {"summary": f"Ya tiene owner ({row[key]}): no se reparte."}
+            owners = rotation_owners(cur, a.get("owners"))
+            if not owners:
+                return {"summary": "No hay BDRs activos en los equipos elegidos: no se reparte."}
             cur.execute(
                 "SELECT last_index FROM prospect_wf_rotation WHERE workflow_id = %s AND node_id = %s",
                 (ctx.wf.get("id") or 0, ctx.node_id),

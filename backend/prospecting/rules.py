@@ -48,6 +48,8 @@ from prospecting.constants import (
     OPERATORS,
     OPERATORS_BY_TYPE,
     PERIODS,
+    TEAM_LEADS,
+    TEAM_TOKEN_PREFIX,
     PHONE_COUNTRIES,
     SCHEDULES,
     SHEETS_MAX_COLUMNS,
@@ -517,7 +519,11 @@ def check_action(a: dict, where: str, ctx: Ctx) -> list[str]:
         owners = a.get("owners")
         if not isinstance(owners, list) or not owners:
             return [f"{where}: elegí entre qué BDRs repartir."]
-        if ctx.owners is not None and any(o not in ctx.owners for o in owners):
+        # `team:<key>` (2026-12-17) = todo un equipo, resuelto al correr (engine.rotation_owners).
+        teams = {TEAM_TOKEN_PREFIX + t["key"] for t in TEAM_LEADS}
+        if any(isinstance(o, str) and o.startswith(TEAM_TOKEN_PREFIX) and o not in teams for o in owners):
+            return [f"{where}: hay un equipo que no existe."]
+        if ctx.owners is not None and any(o not in ctx.owners for o in owners if o not in teams):
             return [f"{where}: hay un BDR que no está en la lista."]
         return []
     if t == "create_todo":

@@ -937,6 +937,31 @@ def deleted_list():
         return jsonify(_json_safe({"records": store.list_deleted(cur)}))
 
 
+@bp.get("/bdr-teams")
+def bdr_teams_list():
+    """Configuración → «Equipos de BDRs» (2026-12-17): cada BDR activo con su líder y equipo."""
+    with _Db() as cur:
+        denied = _gate(cur, settings=True)
+        if denied:
+            return denied
+        return jsonify(_json_safe(store.bdr_team_list(cur)))
+
+
+@bp.patch("/bdr-teams")
+def bdr_teams_save():
+    """Body: email, team (clave de TEAM_LEADS). Escribe `users.lider` = el líder del equipo."""
+    body = request.get_json(silent=True) or {}
+    with _Db() as cur:
+        denied = _gate(cur, settings=True)
+        if denied:
+            return denied
+        try:
+            out = store.set_bdr_team(cur, body.get("email"), body.get("team"))
+        except ValueError as e:
+            return jsonify({"error": str(e)}), 400
+        return jsonify(out)
+
+
 @bp.delete("/deleted/<int:deleted_id>")
 def deleted_allow_back(deleted_id: int):
     with _Db() as cur:

@@ -617,7 +617,7 @@
     function gDot(k) { return '<span class="pp-pdot" style="--c:' + gColor(k) + '"></span>'; }
     var today = P().todayIso();
     var DEF = { freq: "month", from: today.slice(0, 4) + "-01-01", to: today, reason: M.reasonFilter || "" };
-    var st = { freq: DEF.freq, from: DEF.from, to: DEF.to, reason: DEF.reason, bdrs: null, rows: [], def: null, loading: true };
+    var st = { freq: DEF.freq, from: DEF.from, to: DEF.to, reason: DEF.reason, bdrs: null, rows: [], roster: [], def: null, loading: true };
     var PREF = "pp_" + (opts.uid || opts.key) + "_v1";
     try { var saved = JSON.parse(localStorage.getItem(PREF) || "null"); if (saved && saved.freq) st.freq = saved.freq; } catch (e) {}
 
@@ -655,6 +655,8 @@
       return P().api("/prospecting/panels/" + opts.key + "?from=" + encodeURIComponent(st.from) + "&to=" + encodeURIComponent(st.to))
         .then(function (r) {
           st.rows = r.rows || []; st.def = r.definition || null; st.loading = false;
+          // BDRs activos (del equipo) que se muestran con 0 aunque no tengan filas (2026-12-17).
+          st.roster = GK === "reason" ? [] : (r.roster || []);
           if (r.tenure) TENURE = r.tenure;
           if (r.people_order) setPeople(r.people_order);
           if (r.reasons) setReasons(r.reasons);
@@ -665,6 +667,7 @@
 
     function people() {
       var m = {};
+      st.roster.forEach(function (b) { m[b.email] = b.name; });
       st.rows.forEach(function (r) { m[r[GK]] = gName(r); });
       return Object.keys(m).map(function (e) { return { email: e, name: m[e] }; })
         .sort(function (a, b) { return a.name.localeCompare(b.name, "es"); });
@@ -748,6 +751,12 @@
         names[g] = gName(r);
       });
       var total = periods.reduce(function (s, k) { return s + tot[k]; }, 0);
+      // Los BDRs del roster sin nada en el rango también van, con 0 (al final del ranking).
+      st.roster.forEach(function (b) {
+        if (by[b.email] || (st.bdrs && st.bdrs.indexOf(b.email) === -1)) return;
+        by[b.email] = {};
+        names[b.email] = b.name;
+      });
       var ranking = Object.keys(by).map(function (e) {
         var t = 0; Object.keys(by[e]).forEach(function (k) { t += by[e][k]; });
         return { email: e, name: names[e], total: t };
@@ -771,7 +780,7 @@
           delta == null ? "" : '<span class="pp-delta ' + (delta > 0 ? "is-up" : delta < 0 ? "is-down" : "") + '">' +
             (delta > 0 ? "▲ +" : delta < 0 ? "▼ " : "= ") + delta + "</span> vs " + periodLabel(prev, st.freq), true) +
         kpi("Mejor " + fname, best && tot[best] ? tot[best] : 0, best && tot[best] ? periodLabel(best, st.freq) : "—") +
-        kpi(M.topLabel || ("Más " + M.many), ranking[0] ? ranking[0].total : 0, ranking[0] ? esc(ranking[0].name) : "—", true);
+        kpi(M.topLabel || ("Más " + M.many), ranking[0] ? ranking[0].total : 0, ranking[0] && ranking[0].total ? esc(ranking[0].name) : "—", true);
 
       // Barras del total
       var max = Math.max.apply(null, periods.map(function (k) { return tot[k]; }).concat([1]));

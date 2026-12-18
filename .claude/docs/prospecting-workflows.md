@@ -159,3 +159,10 @@
   (gpt-4o-mini; guarda en una propiedad de texto o como nota `__note__`; en dry run no llama a
   OpenAI). Los textos admiten además `{campo:<clave>}` (y `{campo:company.<clave>}` desde un
   contacto) en `render_tokens()`.
+- **«Rotar registro al propietario» por equipo** (`rotate_owner`, 2026-12-17): `owners` mezcla
+  emails sueltos (fila «Entre», todos los BDRs) y tokens `team:<key>` (fila «O por equipo», claves
+  de `constants.TEAM_LEADS`). `engine.rotation_owners()` resuelve el token **al correr** con los
+  BDRs activos cuyo líder es el del equipo (`panels.team_members` ∩ `store.list_bdrs`), sin
+  duplicados: un BDR nuevo del equipo entra solo, sin editar el workflow. Lista vacía = no
+  asigna. `rules.check_action()` rechaza un `team:` que no existe. El front recibe los equipos en
+  `options.bdr_teams` (`store.bdr_teams()`).

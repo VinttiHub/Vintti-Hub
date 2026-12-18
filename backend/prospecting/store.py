@@ -525,6 +525,78 @@ def list_bdrs(cur) -> list[dict]:
     return [dict(r) for r in cur.fetchall()]
 
 
+def team_leads_named(cur) -> list[dict]:
+    """TEAM_LEADS con `lead` = el nombre de pila del líder en el Hub («Anita», no el «Ana» de la
+    planilla). Si no está en users, queda el de TEAM_LEADS. Sólo para mostrar (Settings, chips)."""
+    from prospecting.constants import TEAM_LEADS
+    cur.execute(
+        "SELECT LOWER(TRIM(email_vintti)) AS email, user_name FROM users WHERE LOWER(TRIM(email_vintti)) = ANY(%s)",
+        ([t["email"] for t in TEAM_LEADS],),
+    )
+    names = {r["email"]: (r["user_name"] or "").strip().split(" ")[0] for r in cur.fetchall()}
+    return [dict(t, lead=names.get(t["email"]) or t["lead"]) for t in TEAM_LEADS]
+
+
+def bdr_teams(cur, bdrs: list[dict] | None = None) -> list[dict]:
+    """Equipos (TEAM_LEADS) con sus BDRs ACTIVOS según el líder en el Hub (`users.lider`).
+    Para los chips «VinttiKids / NextGen» de «Rotar registro al propietario»."""
+    from prospecting import panels
+    if bdrs is None:
+        bdrs = list_bdrs(cur)
+    active = {b["email"] for b in bdrs}
+    team_of = panels.team_map(cur)
+    return [dict(t, members=sorted(e for e in active if team_of.get(e) == t["key"]))
+            for t in team_leads_named(cur)]
+
+
+def bdr_team_list(cur) -> dict:
+    """Settings → «Equipos de BDRs»: cada BDR activo con su líder en el Hub y su equipo.
+    `team` None = no sale en los paneles por equipo (líder vacío o que no es Ana/Justo)."""
+    from prospecting.constants import TEAM_LEADS
+    key_of = {t["email"]: t["key"] for t in TEAM_LEADS}
+    cur.execute(
+        """
+        SELECT LOWER(TRIM(u.email_vintti)) AS email, u.user_name AS name,
+               LOWER(TRIM(l.email_vintti)) AS lead_email, l.user_name AS lead_name
+          FROM users u
+          LEFT JOIN users l ON l.user_id = u.lider
+          LEFT JOIN admin_user_access aua ON aua.user_id = u.user_id
+         WHERE COALESCE(aua.is_active, TRUE)
+           AND NULLIF(TRIM(u.email_vintti), '') IS NOT NULL
+           AND UPPER(COALESCE(u.role, '')) LIKE %s
+         ORDER BY LOWER(u.user_name)
+        """,
+        (BDR_ROLE_PATTERN,),
+    )
+    rows = [dict(r, team=key_of.get(r["lead_email"])) for r in cur.fetchall()]
+    return {"bdrs": rows, "teams": team_leads_named(cur)}
+
+
+def set_bdr_team(cur, email: str, team: str) -> dict:
+    """Pone de líder (`users.lider`) al de `team` para el BDR `email`. Lo mismo que el campo
+    «Leader» del admin de profile.html: cambia también Dream Team, PTO y offboarding."""
+    from prospecting.constants import TEAM_LEADS
+    email = (email or "").strip().lower()
+    lead = next((t for t in TEAM_LEADS if t["key"] == team), None)
+    if not email or not lead:
+        raise ValueError("Elegí un BDR y un equipo válido.")
+    cur.execute("SELECT user_id FROM users WHERE LOWER(TRIM(email_vintti)) = %s LIMIT 1", (lead["email"],))
+    lr = cur.fetchone()
+    if not lr:
+        raise ValueError(f"No encuentro a {lead['lead']} ({lead['email']}) en users.")
+    cur.execute(
+        """
+        UPDATE users SET lider = %s
+         WHERE LOWER(TRIM(email_vintti)) = %s AND UPPER(COALESCE(role, '')) LIKE %s
+        RETURNING user_id
+        """,
+        (lr["user_id"], email, BDR_ROLE_PATTERN),
+    )
+    if not cur.fetchone():
+        raise ValueError("Ese usuario no es BDR.")
+    return {"email": email, "team": team, "lead_email": lead["email"]}
+
+
 def list_former_owners(cur) -> list[dict]:
     """Owners que ya no son BDR activos pero todavía tienen empresas o contactos a su nombre
     (Victoria, Abril…). Sólo para FILTRAR: nunca se ofrecen para asignar (2026-12-02)."""
@@ -1498,6 +1570,7 @@ def options(cur) -> dict:
         "not_icp_reasons": FIELDS_BY_KEY.get("not_icp_reason", {}).get("options") or NOT_ICP_REASONS,
         "sizes": FIELDS_BY_KEY.get("size", {}).get("options") or SIZES,
         "bdrs": bdrs,
+        "bdr_teams": bdr_teams(cur, bdrs),
         "former_owners": list_former_owners(cur),
         "weeks": list_weeks(cur),
         "export_fields": {"company": export_fields("company"), "contact": export_fields("contact")},

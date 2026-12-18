@@ -256,6 +256,10 @@
   transition: transform .22s ease;
 }
 .pr-drawer.is-open .pr-drawer__panel { transform: none; }
+/* Variante ancha: tablas de Configuración (Equipos de BDRs). La pone/saca prospecting.js. */
+.pr-drawer--wide .pr-drawer__panel { width: min(960px, 100vw); }
+.pr-bdrteams td { white-space: nowrap; }
+.pr-bdrteams select { min-width: 190px; }
 .pr-drawer__head { position: relative; padding: 22px 56px 16px 24px; border-bottom: 1px solid var(--pr-rule); }
 .pr-drawer__eyebrow {
   font-size: 11px;
