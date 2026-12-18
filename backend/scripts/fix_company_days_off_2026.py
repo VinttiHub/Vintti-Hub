@@ -8,7 +8,10 @@ al aprobarse, y el uso recalculado también. Lo que queda mal es el contador
 total del cálculo viejo, y el perfil muestra max(contador, recalculado), así que seguirían
 apareciendo los días de más (ej.: 21→31-dic sumó 8 y ahora son 6).
 
-Este script resta la diferencia (viejo − nuevo) de cada pedido aprobado, sin bajar de 0.
+Este script resta la diferencia (viejo − nuevo) de cada pedido aprobado, sin bajar nunca del
+uso real 2026 recalculado desde los pedidos (que ya excluye el 24 y el 31). Así no resta de más
+a quien se aprobó DESPUÉS del cambio (ya sumó bien) ni a quien ya corrigió
+`fix_next_year_vacation_2026.py` (que también topea en el uso real).
 
 Uso:
     cd backend
@@ -24,7 +27,12 @@ import os
 import sys
 from datetime import timedelta
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+_BACKEND = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, _BACKEND)
+
+from dotenv import load_dotenv  # noqa: E402
+
+load_dotenv(os.path.join(_BACKEND, ".env"))  # RDS_PASSWORD, igual que app.py
 
 from psycopg2.extras import RealDictCursor  # noqa: E402
 
@@ -33,6 +41,7 @@ from profile_routes import (  # noqa: E402
     VINTTI_COMPANY_DAYS_OFF,
     _parse_timeoff_reason_meta,
     _timeoff_total_days,
+    _timeoff_usage_for_year,
     us_federal_holidays_observed_for_year,
 )
 
@@ -72,7 +81,7 @@ def main():
                 )
             """)
             cur.execute("""
-                SELECT r.id, r.user_id, u.user_name, r.start_date, r.end_date, r.reason,
+                SELECT r.id, r.user_id, u.user_name, r.start_date, r.end_date, r.reason, r.updated_at,
                        COALESCE(u.vacaciones_consumidas, 0) AS consumidas
                   FROM time_off_requests r
                   JOIN users u ON u.user_id = r.user_id
@@ -97,27 +106,45 @@ def main():
                 print("No hay pedidos aprobados para corregir.")
                 return
 
-            print(f"{'Persona':<28} {'Pedido':>7}  {'Fechas':<23} {'Antes':>5} {'Ahora':>5} {'Devuelve':>8}")
+            # Por persona: el contador nunca baja del uso real 2026 recalculado desde los pedidos.
+            by_user = {}
             for r, before, after, diff in todo:
+                u = by_user.setdefault(r["user_id"], {"name": r["user_name"], "consumidas": float(r["consumidas"]), "reqs": [], "back": 0.0})
+                u["reqs"].append((r, diff))
+                u["back"] += diff
+            for uid, u in by_user.items():
+                u["real"] = float(_timeoff_usage_for_year(cur, uid, 2026)["vacation"])
+                u["new"] = max(u["real"], u["consumidas"] - u["back"])
+
+            print(f"{'Persona':<28} {'Pedido':>7}  {'Fechas':<23} {'Aprobado':<10} {'Antes':>5} {'Ahora':>5} {'Devuelve':>8}")
+            for r, before, after, diff in todo:
+                approved = r["updated_at"].strftime("%Y-%m-%d") if r.get("updated_at") else "—"
                 print(f"{(r['user_name'] or '')[:28]:<28} {r['id']:>7}  "
-                      f"{r['start_date']} → {r['end_date']} {before:>5g} {after:>5g} {diff:>8g}")
+                      f"{r['start_date']} → {r['end_date']} {approved:<10} {before:>5g} {after:>5g} {diff:>8g}")
+            print("(Aprobado = último cambio del pedido. Si es del 25-nov en adelante ya sumó bien;")
+            print(" el tope en el uso real evita restarle de más.)")
+            print(f"\n{'Persona':<28} {'Contador hoy':>12} {'Uso real 2026':>13} {'Contador nuevo':>14}")
+            for u in by_user.values():
+                print(f"{(u['name'] or '')[:28]:<28} {u['consumidas']:>12g} {u['real']:>13g} {u['new']:>14g}")
 
             if not args.apply:
                 print("\nDry-run: no se escribió nada. Correr con --apply para aplicar.")
                 conn.rollback()
                 return
 
-            for r, _, _, diff in todo:
-                cur.execute("""
-                    UPDATE users
-                       SET vacaciones_consumidas = GREATEST(0, COALESCE(vacaciones_consumidas, 0) - %s),
-                           updated_at = NOW() AT TIME ZONE 'UTC'
-                     WHERE user_id = %s
-                """, (diff, r["user_id"]))
-                cur.execute(
-                    "INSERT INTO company_days_off_fixes (request_id, user_id, days_back) VALUES (%s, %s, %s)",
-                    (r["id"], r["user_id"], diff),
-                )
+            for uid, u in by_user.items():
+                if u["new"] < u["consumidas"]:
+                    cur.execute("""
+                        UPDATE users
+                           SET vacaciones_consumidas = %s,
+                               updated_at = NOW() AT TIME ZONE 'UTC'
+                         WHERE user_id = %s
+                    """, (u["new"], uid))
+                for r, diff in u["reqs"]:
+                    cur.execute(
+                        "INSERT INTO company_days_off_fixes (request_id, user_id, days_back) VALUES (%s, %s, %s)",
+                        (r["id"], uid, diff),
+                    )
             print(f"\nAplicado: {len(todo)} pedido(s) corregido(s).")
     finally:
         conn.close()
