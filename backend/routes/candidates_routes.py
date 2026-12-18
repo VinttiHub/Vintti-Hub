@@ -4,6 +4,7 @@ import json
 import logging
 import re
 import traceback
+import unicodedata
 import uuid
 from datetime import date, datetime
 
@@ -1161,8 +1162,21 @@ def create_candidate_without_opportunity():
         logging.exception("❌ Error creating candidate without opportunity")
         return jsonify({"error": str(exc)}), 500
 
+# Mapa de tildes para el translate() del buscador (mismo largo en los dos).
+# Incluye mayúsculas por si lower() de la base no las baja (collation C).
+_SEARCH_ACCENTED = 'áàäâãéèëêíìïîóòöôõúùüûñçÁÀÄÂÃÉÈËÊÍÌÏÎÓÒÖÔÕÚÙÜÛÑÇ'
+_SEARCH_PLAIN    = 'aaaaaeeeeiiiiooooouuuuncaaaaaeeeeiiiiooooouuuunc'
+
+
 def search_candidates():
-    q = (request.args.get('search') or '').strip()
+    # Hay nombres guardados con espacios dobles ("Alejandra  Mejia") y con o sin
+    # tilde ("Mejía"/"Mejia"): se normalizan los dos lados para que el buscador
+    # del popup Signed/Close Win los encuentre igual.
+    raw = ' '.join((request.args.get('search') or '').split())
+    q = ''.join(
+        ch for ch in unicodedata.normalize('NFD', raw.lower())
+        if unicodedata.category(ch) != 'Mn'
+    )
     if len(q) < 2:
         return jsonify([])
 
@@ -1170,13 +1184,16 @@ def search_candidates():
     cur = conn.cursor()
     try:
         pattern = f"%{q}%"
-        cur.execute("""
+        cur.execute(r"""
             SELECT candidate_id, name
             FROM candidates
-            WHERE name ILIKE %s
+            WHERE translate(
+                    lower(regexp_replace(btrim(name), '\s+', ' ', 'g')),
+                    %s, %s
+                  ) LIKE %s
             ORDER BY LOWER(name) ASC
             LIMIT 10;
-        """, (pattern,))
+        """, (_SEARCH_ACCENTED, _SEARCH_PLAIN, pattern))
         rows = cur.fetchall()
         return jsonify([{"candidate_id": r[0], "name": r[1]} for r in rows])
     except Exception as exc:

@@ -4352,14 +4352,29 @@ function renderCloseWinList(items){
   list.innerHTML = '';
 
   if (!items.length){
-    list.innerHTML = `<div class="autocomplete-empty">No results…</div>`;
+    list.innerHTML = `<div class="autocomplete-empty">No candidates match that name.</div>`;
   } else {
+    const term = (document.getElementById('closeWinHireInput')?.value || '');
     items.forEach((it, idx) => {
       const row = document.createElement('div');
-      row.className = 'autocomplete-item';
+      row.className = 'autocomplete-item cw-item';
       row.setAttribute('role','option');
       row.setAttribute('data-id', it.candidate_id);
-      row.textContent = `${it.candidate_id} - ${it.name}`;
+
+      const name = String(it.name || '').replace(/\s+/g, ' ').trim();
+      const avatar = document.createElement('span');
+      avatar.className = 'cw-avatar';
+      avatar.textContent = (name.charAt(0) || '?').toUpperCase();
+
+      const nameEl = document.createElement('span');
+      nameEl.className = 'cw-name';
+      appendCloseWinHighlighted(nameEl, name, term);
+
+      const idEl = document.createElement('span');
+      idEl.className = 'cw-id';
+      idEl.textContent = `#${it.candidate_id}`;
+
+      row.append(avatar, nameEl, idEl);
       row.addEventListener('mousedown', (e) => {
         // mousedown para que no pierda foco el input antes de click
         pickCloseWinCandidate(idx);
@@ -4369,6 +4384,35 @@ function renderCloseWinList(items){
     });
   }
   list.style.display = 'block';
+}
+
+// Resalta en negrita cada palabra buscada dentro del nombre, sin distinguir
+// mayúsculas ni tildes (igual que search_candidates en el backend). Arma nodos
+// de texto: el nombre nunca pasa por innerHTML.
+function appendCloseWinHighlighted(el, name, term){
+  const fold = (s) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  // Cada letra precompuesta queda en 1 caracter al plegarla: los índices coinciden.
+  const folded = name.split('').map((ch) => fold(ch).charAt(0) || ch).join('');
+  const marks = new Array(name.length).fill(false);
+  fold(term).split(/\s+/).filter(Boolean).forEach((tok) => {
+    const at = folded.indexOf(tok);
+    if (at >= 0) for (let i = at; i < at + tok.length && i < marks.length; i++) marks[i] = true;
+  });
+  let i = 0;
+  while (i < name.length){
+    const on = marks[i];
+    let j = i;
+    while (j < name.length && marks[j] === on) j++;
+    const chunk = name.slice(i, j);
+    if (on){
+      const b = document.createElement('mark');
+      b.textContent = chunk;
+      el.appendChild(b);
+    } else {
+      el.appendChild(document.createTextNode(chunk));
+    }
+    i = j;
+  }
 }
 
 function highlightCloseWinItem(newIndex){
@@ -4382,7 +4426,8 @@ function pickCloseWinCandidate(index){
   const list  = document.getElementById('closeWinHireList');
   const item  = cwResults[index];
   if (!item) return;
-  input.value = `${item.candidate_id} - ${item.name}`;
+  input.value = String(item.name || '').replace(/\s+/g, ' ').trim();
+  input.classList.add('cw-picked');
   cwSelectedId = item.candidate_id;
   list.style.display = 'none';
 }
@@ -4411,6 +4456,7 @@ function setupCloseWinAutocomplete(){
   let t = null;
   input.addEventListener('input', () => {
     cwSelectedId = null;      // si cambia el texto, invalida selección previa
+    input.classList.remove('cw-picked');
     clearTimeout(t);
     const term = input.value;
     if (term.trim().length < 2){
@@ -4515,7 +4561,7 @@ async function openCloseWinPopup(opportunityId, dropdownElement, { mode = 'signe
     // inicializa autocomplete solo cuando se necesita seleccionar candidato
     setupCloseWinAutocomplete();
     cwSelectedId = null;
-    if (hireInput) hireInput.value = '';
+    if (hireInput) { hireInput.value = ''; hireInput.classList.remove('cw-picked'); }
   }
   if (dateInput) dateInput.value = '';
   const hireList = document.getElementById('closeWinHireList');
