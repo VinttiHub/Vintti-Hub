@@ -24,6 +24,7 @@ llegada (status `linked`).
 from __future__ import annotations
 
 import re
+from datetime import timedelta
 
 from psycopg2.extras import Json
 
@@ -237,6 +238,30 @@ def _merge_patch(existing: dict, data: dict) -> dict:
             if k in OVERWRITE_FIELDS or existing.get(k) in (None, "", [])}
 
 
+def _rebook_day(current: dict, data: dict):
+    """Reagenda = intro call nueva (2026-12-21, definición de Manu: las reagendas cuentan en
+    el mes en que se reagendan). Si el contacto ya tenía una reunión y esa reunión YA PASÓ
+    (más de un día antes de esta llegada), la reunión nueva es otra intro call: devuelve la
+    fecha de hoy (hora Argentina, la del reloj de workflows) para «Date of Meeting
+    Scheduled». Si sólo mueve una reunión que todavía no ocurrió, es la misma intro call:
+    None y la fecha queda como estaba. Mismo criterio que separó reagendas reales de fechas
+    pisadas en `scripts/restore_meeting_scheduled_20261203.py`.
+
+    Antes la fecha sólo se movía por el wf #21 cuando el sync bajaba el Lead Life a MQL (AE),
+    y eso pisaba también reuniones viejas sin reagenda (ver historical-decisions.md)."""
+    from prospecting import engine
+    from prospecting.rules import parse_datetime
+
+    new, old = parse_datetime(data.get("meeting_datetime")), parse_datetime(current.get("meeting_datetime"))
+    if new is None or old is None or new <= old:
+        return None
+    now = engine.utcnow()
+    if old >= now - timedelta(days=1):
+        return None
+    today = engine.as_of_of(now).isoformat()
+    return None if str(current.get("date_of_meeting_scheduled") or "")[:10] == today else today
+
+
 def _record(cur, data: dict, extra: dict, payload: dict, domain: str | None, is_dummy: bool,
             status: str, reason: str | None = None, contact_id=None, company_id=None) -> int:
     cur.execute(
@@ -278,7 +303,11 @@ def ingest(cur, payload: dict, is_dummy: bool = False) -> dict:
             )
         current = store.get_contact(cur, found["id"]) or {}
         abandoned = _settle_abandoned(data, bool(current.get("meeting_datetime")))
-        row = store.update_contact(cur, found["id"], _merge_patch(current, data), None, source="calendly")
+        patch = _merge_patch(current, data)
+        rebooked = _rebook_day(current, data)
+        if rebooked:
+            patch["date_of_meeting_scheduled"] = rebooked
+        row = store.update_contact(cur, found["id"], patch, None, source="calendly")
         changes = row.pop("_changes")
         inbound_id = _record(cur, data, extra, payload, domain, is_dummy, "linked", "existing_contact",
                              found["id"], found["company_id"])

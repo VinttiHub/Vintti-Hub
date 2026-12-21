@@ -115,6 +115,13 @@ Código en `backend/prospecting/` (`constants.py`, `store.py`, `workflows.py`) +
   email, sin dummies ni @vintti.com, sin `HUBSPOT_CONTACT_PUSH_ENABLED` en seco), nunca levanta
   y, si falla, lo manda el cron. Por eso los Zaps ya no llevan el paso «HubSpot · Create or
   Update Contact». Los negocios siguen esperando `MIN_AGE_HOURS` del envío de negocios.
+  **Reagenda = intro call nueva (2026-12-21, definición de Manu)**: `inbound._rebook_day()`. Si un
+  contacto existente llega con reunión nueva y su reunión anterior **ya pasó** (más de 1 día),
+  «Date of Meeting Scheduled» = hoy (AR) y cuenta en el mes nuevo. Mover una reunión que todavía
+  no ocurrió no cuenta. Antes la fecha sólo se movía por el wf #21 (que ahora sólo rellena: ver
+  `historical-decisions.md`). Scheduled By no cambia (rellenar solamente): la reagenda queda a
+  nombre de quien agendó la primera. HubSpot guarda la primera fecha (`CONTACT_FILL_ONLY`).
+  Una reagenda vía HubSpot o a mano no pasa por acá.
 - **Desplegables con buscador (2026-11-05)**: `docs/assets/js/prospecting-select-search.js`
   (en `prospecting.html` y `prospecting-company.html`) reemplaza la lista nativa de todo
   `<select>` simple con 8+ opciones por un panel que filtra al tipear (sin acentos, por palabras,
