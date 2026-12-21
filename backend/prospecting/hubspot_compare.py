@@ -39,6 +39,9 @@ CONTACT_COMPARE = [
     "email", "first_name", "last_name", "owner_email", "lead_life", "date_of_meeting_scheduled",
     "meeting_datetime", "mql_source", "origin", "conversion_channel", "mql_ae_lost_reason",
     "company_name", "position", "phone_number", "linkedin_url",
+    # Scheduled By (2026-12-21): sin él, el reporte «Intro calls by BDR» de HubSpot no contaba
+    # las intro calls que se agendan en el Hub (Calendly, Google Calendar, carga a mano).
+    "scheduled_by",
 ]
 # Montos y datos del hire NO: ésos los manda el push de oportunidades (hubspot_push_values.py).
 DEAL_COMPARE = [
@@ -50,7 +53,10 @@ DEAL_COMPARE = [
 # reunión y el Hub la última; los dashboards anclan el MQL en esa fecha, pisarla movería
 # MQLs viejos al mes actual. Company name: a veces HubSpot es el bueno («hola» vs
 # «E-solutions»). Close date: no está claro cuál es el bueno (12 negocios distintos).
-CONTACT_FILL_ONLY = {"date_of_meeting_scheduled", "meeting_datetime", "company_name"}
+# Scheduled By va con Date of Meeting Scheduled: en una reagenda el Hub tiene quién agendó la
+# última reunión y HubSpot quién agendó la primera; pisarlo dejaría la fecha vieja con el BDR
+# nuevo (2026-12-21: 448 iguales, 8 vacíos en HubSpot, 3 distintos y los 3 son reagendas).
+CONTACT_FILL_ONLY = {"date_of_meeting_scheduled", "meeting_datetime", "company_name", "scheduled_by"}
 DEAL_FILL_ONLY = {"close_date"}
 INTERNAL_DOMAIN = "@vintti.com"
 # También subdominios (avisos@olympics.vintti.com apareció en el envío, 2026-12-02).

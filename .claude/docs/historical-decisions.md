@@ -104,3 +104,13 @@ HubSpot (los otros 17 ya estaban bien allá). El #21 era «Lead Life es MQL (AE)
 Scheduled = hoy» (por condiciones, sin reinscripción): todo contacto importado ya en SQL que el sync
 bajaba a MQL (AE) entraba por primera vez y se pisaba. Regla: el #21 lleva además «Date of Meeting
 Scheduled es desconocido» (sólo rellena; agregar una condición con Y no inscribe a nadie nuevo).
+**Reincidencia (2026-12-21)**: la regla de arriba nunca se aplicó (el #21 no se editaba desde el
+2026-11-06), así que del 6 al 21 dic el #21 volvió a pisar la fecha de 9 contactos viejos
+(ana@, manuela@, magali@, bahia@…) que el sync bajó a MQL (AE): salían como intro calls de
+diciembre. Se agregó la condición desde la pantalla de Workflows y se reparó con los mismos
+scripts, ahora con `--repair-source`:
+`restore_meeting_scheduled_20261203.py --from 2026-12-06 --to 2026-12-22 --source 'workflow:21'
+--repair-source repair_dms_20261221` y `clear_hubspot_dms_20261203.py --repair-source
+repair_dms_20261221`. Tres que reagendaron de verdad (reunión futura o del día) se dejaron
+(decisión de la owner). Los `sql_date` de diciembre no estaban afectados. **Antes de dar por
+aplicada una regla de un workflow, releer su `trigger` en `prospect_workflows`.**

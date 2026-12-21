@@ -677,6 +677,12 @@ que falla o 409, edición entre el sync y el envío).
 - `CONTACT_FILL_ONLY` / `DEAL_FILL_ONLY` (`hubspot_compare.py`): Date of Meeting Scheduled, Meeting
   Date & Time, Company name y Close date **sólo rellenan**. HubSpot tiene la PRIMERA reunión y el
   Hub la última; los dashboards anclan el MQL en esa fecha.
+- **Scheduled By (2026-12-21)**: viaja al envío, también **sólo rellena** (va con Date of Meeting
+  Scheduled: en una reagenda HubSpot guarda quién agendó la primera). Antes no viajaba y el reporte
+  «Intro calls by BDR» de HubSpot perdía las intro calls agendadas en el Hub (dic: 42 en el Hub vs
+  29 en HubSpot; el resto de la diferencia era reagendas, reuniones en 2027 —el reporte filtra
+  «Meeting Date & Time en 2026»— y un duplicado en HubSpot). Manu confirmó: las reagendas cuentan
+  en el mes en que se reagendan, así que el número bueno es el del Hub.
 - `_same_key()`: mayúsculas y http/https/www/barra final no son diferencia.
 - Contacto con id de HubSpot inexistente y email que tampoco está → `revisar`, no se recrea.
 - 16 contactos y 13 negocios de prueba marcados dummy (`scripts/mark_test_records_dummy.py`, lista

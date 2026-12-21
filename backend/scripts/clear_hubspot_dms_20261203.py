@@ -13,6 +13,7 @@ HubSpot `date_of_meeting_scheduled` sigue siendo la fecha mala, le pone el valor
     cd backend
     python scripts/clear_hubspot_dms_20261203.py           # en seco: sólo lee HubSpot
     python scripts/clear_hubspot_dms_20261203.py --apply   # escribe en HubSpot
+    python scripts/clear_hubspot_dms_20261203.py --repair-source repair_dms_20261221 [--apply]  # reincidencia 21/12
 """
 from __future__ import annotations
 
@@ -48,6 +49,8 @@ def _hs_day(v) -> str:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description="Limpia en HubSpot la Date of Meeting Scheduled mala del 2–3 dic")
+    ap.add_argument("--repair-source", default=REPAIR_SOURCE,
+                    help="source de los eventos del paso 1 (p. ej. repair_dms_20261221)")
     ap.add_argument("--apply", action="store_true", help="escribe en HubSpot (sin esto, en seco)")
     args = ap.parse_args()
 
@@ -64,7 +67,7 @@ def main() -> int:
                AND NULLIF(ct.hubspot_contact_id, '') IS NOT NULL
              ORDER BY e.contact_id, e.at DESC
             """,
-            (REPAIR_SOURCE, PROP),
+            (args.repair_source, PROP),
         )
         rows = {str(r["hubspot_contact_id"]): dict(r) for r in cur.fetchall()}
     finally:

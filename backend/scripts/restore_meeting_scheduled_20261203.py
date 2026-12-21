@@ -30,6 +30,10 @@ Uso:
     python scripts/restore_meeting_scheduled_20261203.py --csv /ruta/plan.csv   # + CSV para revisar
     python scripts/restore_meeting_scheduled_20261203.py --apply                # escribe
 
+Reincidencia del 2026-12-21 (el #21 seguía sin «Date of Meeting Scheduled es desconocido»):
+    python scripts/restore_meeting_scheduled_20261203.py --from 2026-12-06 --to 2026-12-22 \
+        --source 'workflow:21' --repair-source repair_dms_20261221 [--apply]
+
 Idempotente: después del --apply el valor actual ya no coincide y el contacto se saltea.
 """
 from __future__ import annotations
@@ -117,6 +121,8 @@ def main() -> int:
     ap.add_argument("--to", dest="date_to", default="2026-12-06", help="excluyente")
     ap.add_argument("--source", help="filtro LIKE sobre el source del evento (p. ej. 'workflow:%%')")
     ap.add_argument("--csv", help="guarda el plan en este CSV")
+    ap.add_argument("--repair-source", default=SOURCE,
+                    help="source del evento de reparación (p. ej. repair_dms_20261221 para la reincidencia)")
     ap.add_argument("--apply", action="store_true", help="escribe (sin esto, en seco)")
     args = ap.parse_args()
 
@@ -176,7 +182,7 @@ def main() -> int:
                 cur.execute(
                     "INSERT INTO prospect_company_events (company_id, actor, source, field, old_value, new_value, contact_id) "
                     "VALUES (%s, NULL, %s, %s, %s, %s, %s)",
-                    (r["company_id"], SOURCE, FIELD, _d(r["current_value"]), r["restore_to"] or None, r["contact_id"]),
+                    (r["company_id"], args.repair_source, FIELD, _d(r["current_value"]), r["restore_to"] or None, r["contact_id"]),
                 )
             stats = Counter()
             _shield(cur, wfs, before, _matches(cur, wfs, rel, now), now, stats)

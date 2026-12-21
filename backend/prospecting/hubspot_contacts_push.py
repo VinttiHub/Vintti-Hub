@@ -7,7 +7,7 @@ HubSpot. Esto manda a HubSpot los contactos del Hub con los campos que esos dash
 Reglas (decisiones de la owner, 2026-12-01):
 - **El Hub gana**, pero **un vacío en el Hub no borra nada en HubSpot** (si no, se perdían
   ~1.186 Contact Owners de BDRs que ya no están en el Hub).
-- `CONTACT_FILL_ONLY` (Date of Meeting Scheduled, Meeting Date & Time, Company name) sólo
+- `CONTACT_FILL_ONLY` (Date of Meeting Scheduled, Meeting Date & Time, Company name, Scheduled By) sólo
   rellena: si HubSpot ya tiene valor, se respeta (ver `hubspot_compare.py`).
 - **Lo que cambió en HubSpot y el sync todavía no trajo no se pisa** (`hubspot_moved`, contra
   la foto `hubspot_seen`): sale en `espera al sync` y lo trae la vuelta siguiente del sync
