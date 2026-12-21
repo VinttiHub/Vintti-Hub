@@ -28,6 +28,11 @@ bind = f"0.0.0.0:{os.environ.get('PORT', '8080')}"
 workers = 3
 threads = 4
 
+# Pool de db.py: tope de conexiones POR PROCESO. Su default (12) está pensado para
+# `python app.py` (1 proceso). Con 3 workers, 4 por worker = 12 por instancia, igual
+# que arriba. Se hereda en los workers; una RDS_POOL_MAX en App Runner tiene prioridad.
+os.environ.setdefault("RDS_POOL_MAX", "4")
+
 # gthread en vez de sync: la app pasa casi todo el tiempo esperando I/O
 # (Postgres, OpenAI, Google Sheets, HubSpot, Coresignal). Con workers sync cada
 # request bloquearía un proceso entero mientras espera la red.
