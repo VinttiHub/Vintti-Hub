@@ -619,6 +619,15 @@ Cuando la owner diga **«prendé el interruptor» / «apagamos HubSpot»**, hace
    Es el paso más grande; conviene hacerlo ANTES de apagar.
 6. Los workflows de Prospecting que dependían de cambios que llegaban de HubSpot pasan a
    dispararse sólo por cambios en el Hub (no hay que tocar nada, sólo avisarle a la owner).
+7. **Scheduled By en reagendas** (anotado 2026-12-21): hoy, cuando alguien reagenda con el link
+   de otro BDR, lo cambia un workflow de HubSpot que armó Manu y el sync lo baja al Hub (Joe
+   Frisz 8966: Anita → Valeria el 21/12). Sin HubSpot el Hub no lo hace solo: Calendly sólo
+   rellena los UTM y el #37 no vuelve a correr. Agregar en `inbound.ingest()`, junto a
+   `_rebook_day()`: si la reagenda trae `utm_content` de otro BDR, pisar los `utm_*` (nunca
+   los `*_origin`) y poner el Scheduled By que darían las ramas del #37 evaluadas **sin** los
+   `*_origin` (con ellos gana el BDR original: Tristan 4230 tiene content matiasL, origin ana).
+   Sin UTM, mismo BDR o link desconocido → no cambiar. Se escribió y probó el 2026-12-21 y se
+   sacó para no tener dos mapeos link → BDR peleándose mientras HubSpot siga prendido.
 
 **Stop NO es Closed Lost** (decisión de la owner, 2026-12-01): Stop es una pausa. `deals.HUB_TO_DEAL_STAGE`
 no tiene `stop`, así que el negocio queda en su etapa y `copy_closing_values()` no le copia motivos de
