@@ -109,6 +109,8 @@ def filter_snapshot(cur, company_ids, contact_ids, now: datetime | None = None) 
                                          obj_of(wf), contact_ids))
         if per_deal(wf):
             out[("deals", wf["id"])] = deal_pairs(cur, wf, now, out[wf["id"]])
+        if rebook(wf):
+            out[("meetings", wf["id"])] = set(meetings_of(cur, out[wf["id"]]).items())
     return out
 
 
@@ -121,8 +123,11 @@ def absorb_new_matches(cur, before: dict, company_ids, contact_ids, now: datetim
     n = 0
     for wf_id, ids in after.items():
         new = sorted(ids - before.get(wf_id, set()))
-        if isinstance(wf_id, tuple):  # ("deals", id): pares (contacto, negocio) de un `per_deal`
-            _record_pairs(cur, wf_id[1], new, now)
+        if isinstance(wf_id, tuple):
+            if wf_id[0] == "deals":  # pares (contacto, negocio) de un `per_deal`
+                _record_pairs(cur, wf_id[1], new, now)
+            else:  # pares (contacto, reunión) de un `rebook`
+                _record_meetings(cur, wf_id[1], dict(new))
         elif new:
             snapshot_matches(cur, {"id": wf_id}, now, new)
             n += len(new)
@@ -652,6 +657,7 @@ def snapshot_matches(cur, wf: dict, now: datetime, matching: list[int]) -> None:
             (wf["id"], rid, now),
         )
     snapshot_deals(cur, wf, now, matching)
+    snapshot_meetings(cur, wf, matching)
 
 
 # ---- Disparo por negocio (`settings.per_deal`, 2026-12-22) ---- #
@@ -731,6 +737,77 @@ def _sync_deals(cur, wf: dict, now: datetime, matching: set, gone: list) -> set:
     return {c for c, _ in pairs - prev}
 
 
+# ---- Disparo al volver a agendar (`settings.rebook`, 2026-12-22) ---- #
+# «Meeting Date & Time tiene valor» lo cumple para siempre quien agendó una vez: su segunda
+# reunión cambia la fecha pero no pasa de «no cumple» a «cumple». Con rebook el workflow recuerda
+# la última reunión de cada contacto (`prospect_wf_match.seen_meeting`) y lo vuelve a inscribir
+# cuando agenda otra posterior y futura, sólo si no tiene ningún negocio abierto.
+def rebook(wf: dict) -> bool:
+    t = wf.get("trigger") or {}
+    conds = t.get("conditions")
+    return bool((wf.get("settings") or {}).get("rebook")) and obj_of(wf) == "contact" \
+        and t.get("type") == "filter" and has_conditions(conds) \
+        and any(r.get("field") == "meeting_datetime" for g in conds["groups"] for r in g["rules"])
+
+
+def meetings_of(cur, contact_ids) -> dict:
+    """{contacto: Meeting Date & Time}, sólo los que tienen una fecha válida."""
+    ids = sorted({int(i) for i in contact_ids})
+    if not ids:
+        return {}
+    cur.execute("SELECT id, props->>'meeting_datetime' AS m FROM prospect_contacts WHERE id = ANY(%s)", (ids,))
+    found = {r["id"]: parse_datetime(r["m"]) for r in cur.fetchall()}
+    return {c: m for c, m in found.items() if m is not None}
+
+
+def _record_meetings(cur, wf_id: int, meetings: dict) -> None:
+    if meetings:
+        ids = sorted(meetings)
+        cur.execute(
+            """
+            UPDATE prospect_wf_match m SET seen_meeting = t.at
+              FROM unnest(%s::bigint[], %s::timestamptz[]) AS t(c, at)
+             WHERE m.workflow_id = %s AND m.record_id = t.c
+            """,
+            (ids, [meetings[c] for c in ids], wf_id),
+        )
+
+
+def snapshot_meetings(cur, wf: dict, contact_ids) -> None:
+    """Anota la reunión que tienen hoy, sin inscribir a nadie."""
+    if rebook(wf):
+        _record_meetings(cur, wf["id"], meetings_of(cur, contact_ids))
+
+
+def _sync_meetings(cur, wf: dict, now: datetime, contact_ids) -> set:
+    """De los que YA cumplían, los que agendaron otra reunión y no tienen negocio abierto. Deja
+    la memoria al día: también para quien tiene uno abierto (esa reunión ya es de ese negocio).
+    Sin reunión anotada todavía, se anota y no entra."""
+    meetings = meetings_of(cur, contact_ids)
+    if not meetings:
+        return set()
+    cur.execute(
+        "SELECT record_id, seen_meeting FROM prospect_wf_match WHERE workflow_id = %s AND record_id = ANY(%s)",
+        (wf["id"], sorted(meetings)),
+    )
+    seen = {r["record_id"]: r["seen_meeting"] for r in cur.fetchall()}
+    newer = {c: m for c, m in meetings.items() if c in seen and (seen[c] is None or m > seen[c])}
+    _record_meetings(cur, wf["id"], newer)
+    again = {c for c, m in newer.items() if seen[c] is not None and m > now}
+    if not again:
+        return set()
+    cur.execute(
+        """
+        SELECT DISTINCT dc.contact_id FROM prospect_deal_contacts dc
+          JOIN prospect_deals d ON d.id = dc.deal_id
+          LEFT JOIN prospect_deal_stages s ON s.pipeline_key = d.pipeline_key AND s.stage_key = d.stage_key
+         WHERE dc.contact_id = ANY(%s) AND NOT COALESCE(s.is_closed, FALSE)
+        """,
+        (sorted(again),),
+    )
+    return again - {r["contact_id"] for r in cur.fetchall()}
+
+
 def _sync_filter(cur, wf: dict, now: datetime, dummy_only: bool, company_id: int | None, actor,
                  contact_ids=None) -> int:
     obj = obj_of(wf)
@@ -753,12 +830,13 @@ def _sync_filter(cur, wf: dict, now: datetime, dummy_only: bool, company_id: int
             "UPDATE prospect_wf_match SET matching = FALSE, changed_at = %s WHERE workflow_id = %s AND record_id = %s",
             (now, wf["id"], c),
         )
+    again = set()
     if per_deal(wf):
-        again = _sync_deals(cur, wf, now, matching, gone) - set(newly)
-        snapshot_matches(cur, wf, now, newly)
-        newly = sorted(set(newly) | again)
-    else:
-        snapshot_matches(cur, wf, now, newly)
+        again |= _sync_deals(cur, wf, now, matching, gone)
+    if rebook(wf):
+        again |= _sync_meetings(cur, wf, now, matching - set(newly))
+    snapshot_matches(cur, wf, now, newly)
+    newly = sorted(set(newly) | again)
     return len(enroll_many(cur, wf, newly, "trigger", now, actor))
 
 

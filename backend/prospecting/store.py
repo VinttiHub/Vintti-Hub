@@ -413,6 +413,8 @@ def ensure_schema(cur) -> None:
         ON CONFLICT DO NOTHING
         """
     )
+    # Última reunión vista de cada contacto (`settings.rebook`, 2026-12-22): engine.rebook().
+    cur.execute("ALTER TABLE prospect_wf_match ADD COLUMN IF NOT EXISTS seen_meeting TIMESTAMPTZ")
     # Registros eliminados (Acciones → Eliminar, 2026-11-06): quién borró qué, y la lista
     # que frena a Clay y al sync de HubSpot de volver a crearlos (is_deleted()).
     cur.execute(

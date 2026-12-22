@@ -192,6 +192,10 @@ def update_workflow(cur, wf_id: int, body: dict, actor: str) -> dict | None:
         now = engine.utcnow()
         engine.snapshot_deals(cur, result, now, engine.matching_ids(
             cur, result["trigger"]["conditions"], now, False, None, result["object"]))
+    # Ídem «Cuando agenda otra reunión»: las reuniones ya agendadas no inscriben a nadie.
+    if engine.rebook(result) and (not engine.rebook(current) or current["trigger"] != result["trigger"]):
+        engine.snapshot_meetings(cur, result, engine.matching_ids(
+            cur, result["trigger"]["conditions"], engine.utcnow(), False, None, result["object"]))
     return result
 
 

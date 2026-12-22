@@ -1766,7 +1766,11 @@
           (canPerDeal() ? '<label class="pr-wf-reenroll"><span class="pr-switch pr-switch--sm"><input type="checkbox" data-set="per_deal"' +
             ((draft.settings || {}).per_deal && draft.reenroll ? " checked" : "") + (draft.reenroll ? dis() : " disabled") + "><span></span></span>" +
             "<span><strong>Por cada negocio</strong>: volver a inscribir al contacto cuando otro de sus negocios cumpla las condiciones" +
-            " (p. ej. su segundo SQL). Al prenderlo no entra nadie por los negocios que ya cumplen.</span></label>" : "") : "") +
+            " (p. ej. su segundo SQL). Al prenderlo no entra nadie por los negocios que ya cumplen.</span></label>" : "") +
+          (canRebook() ? '<label class="pr-wf-reenroll"><span class="pr-switch pr-switch--sm"><input type="checkbox" data-set="rebook"' +
+            ((draft.settings || {}).rebook && draft.reenroll ? " checked" : "") + (draft.reenroll ? dis() : " disabled") + "><span></span></span>" +
+            "<span><strong>Cuando agenda otra reunión</strong>: volver a inscribir al contacto si agenda una reunión nueva y todos sus negocios" +
+            " están cerrados. Si tiene uno abierto, no entra. Al prenderlo no entra nadie por las reuniones ya agendadas.</span></label>" : "") : "") +
       "</div>";
   }
 
@@ -1775,6 +1779,14 @@
     var t = draft.trigger;
     return curObj === "contact" && t.type === "filter" && hasConds(t.conditions) && t.conditions.groups.some(function (g) {
       return g.rules.some(function (r) { return String(r.field).indexOf("deal.") === 0; });
+    });
+  }
+
+  /* Volver a agendar: sólo contactos, con una condición sobre Meeting Date & Time. Igual que engine.rebook(). */
+  function canRebook() {
+    var t = draft.trigger;
+    return curObj === "contact" && t.type === "filter" && hasConds(t.conditions) && t.conditions.groups.some(function (g) {
+      return g.rules.some(function (r) { return r.field === "meeting_datetime"; });
     });
   }
 

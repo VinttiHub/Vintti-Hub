@@ -838,6 +838,8 @@ def validate_settings(settings) -> list[str]:
         return ["Configuración: formato inválido."]
     if settings.get("per_deal") not in (None, True, False):
         return ["Configuración: «por cada negocio» es sí o no."]
+    if settings.get("rebook") not in (None, True, False):
+        return ["Configuración: «cuando agenda otra reunión» es sí o no."]
     w = settings.get("window")
     if w and not (isinstance(w, dict) and is_time(w.get("from")) and is_time(w.get("to")) and w["from"] < w["to"]):
         return ["Configuración: la franja horaria tiene que ir de una hora a otra posterior."]
