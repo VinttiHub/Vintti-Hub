@@ -451,6 +451,21 @@ def ensure_schema(cur) -> None:
         )
         """
     )
+    # Empresas duplicadas (company_merge.py, 2026-12-22): copia de la fila que se fue, pares
+    # descartados, y qué eventos del historial eran de la que se fusionó.
+    cur.execute("ALTER TABLE prospect_deleted_records ADD COLUMN IF NOT EXISTS snapshot JSONB")
+    cur.execute("ALTER TABLE prospect_company_events ADD COLUMN IF NOT EXISTS merged_from BIGINT")
+    cur.execute(
+        """
+        CREATE TABLE IF NOT EXISTS prospect_company_not_dup (
+            a_id         BIGINT NOT NULL,
+            b_id         BIGINT NOT NULL,
+            dismissed_by TEXT,
+            dismissed_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+            PRIMARY KEY (a_id, b_id)
+        )
+        """
+    )
     # Gente que aparece en propiedades de persona (Scheduled By) y no está en `users`:
     # ex-BDRs que sólo existen como owners de HubSpot. Sólo para mostrar su nombre.
     cur.execute(
@@ -902,6 +917,10 @@ def upsert_from_clay(cur, payload: dict, is_dummy: bool = False, recycle: bool =
             (domain, bool(is_dummy)),
         )
         existing = cur.fetchone()
+    if existing is None and clay_id and not is_dummy:
+        # Esa fila de Clay se fusionó en otra empresa: se actualiza la que quedó.
+        from prospecting import company_merge
+        existing = company_merge.merged_by_clay(cur, clay_id)
 
     if existing is None and not is_dummy and is_deleted(cur, "company", clay_record_id=clay_id, domain=domain):
         raise ValueError("Esta empresa se eliminó en el Hub: no se vuelve a crear. "
@@ -1349,7 +1368,7 @@ def get_company(cur, company_id: int) -> dict | None:
     row = flatten_company(row)
     cur.execute(
         """
-        SELECT e.actor, e.source, e.field, e.old_value, e.new_value, e.at, e.contact_id,
+        SELECT e.actor, e.source, e.field, e.old_value, e.new_value, e.at, e.contact_id, e.merged_from,
                NULLIF(TRIM(CONCAT_WS(' ', ct.first_name, ct.last_name)), '') AS contact_name,
                e.deal_id, d.name AS deal_name
           FROM prospect_company_events e
@@ -1383,7 +1402,7 @@ def property_history(cur, obj: str, record_id: int, field: str) -> dict | None:
     if obj == "company":
         cur.execute(f"SELECT id, created_at, {field} AS value FROM prospect_companies WHERE id = %s", (record_id,))
         rec = cur.fetchone()
-        where, created_ev = "company_id = %s AND contact_id IS NULL AND deal_id IS NULL", "created"
+        where, created_ev = "company_id = %s AND contact_id IS NULL AND deal_id IS NULL AND merged_from IS NULL", "created"
     else:
         rec = get_contact(cur, record_id)
         if rec is not None:
@@ -1987,7 +2006,8 @@ def list_deleted(cur, limit: int = 500) -> list[dict]:
     cur.execute(
         "SELECT id, object, record_id, name, hubspot_id, clay_record_id, domain, email, deleted_by, deleted_at, "
         "merged_into "
-        "FROM prospect_deleted_records ORDER BY deleted_at DESC, id DESC LIMIT %s",
+        # Las empresas fusionadas no van: no están borradas, y son cientos (company_merge.py).
+        "FROM prospect_deleted_records WHERE NOT (object = 'company' AND merged_into IS NOT NULL) ORDER BY deleted_at DESC, id DESC LIMIT %s",
         (limit,),
     )
     return [dict(r) for r in cur.fetchall()]

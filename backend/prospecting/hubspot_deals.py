@@ -27,7 +27,7 @@ from datetime import datetime
 from psycopg2.extras import Json, RealDictCursor, execute_values
 
 from prospecting import deals as D
-from prospecting import store
+from prospecting import company_merge, store
 from prospecting.deal_fields import DEAL_COLUMNS, DEAL_FIELDS, DEAL_FIELDS_BY_KEY, LOST_REASONS
 from prospecting.hubspot_companies import (
     BOOTSTRAP,
@@ -211,6 +211,9 @@ def resolve_links(cur, items: list[dict]) -> None:
                     "AND NOT is_dummy ORDER BY id", (co_ids,))
         for r in cur.fetchall():
             by_co.setdefault(r["hubspot_company_id"], r["id"])
+        # Empresa fusionada en el Hub (2026-12-22): su id de HubSpot apunta a la que quedó.
+        for hid, cid in company_merge.merged_ids(cur, co_ids).items():
+            by_co.setdefault(hid, cid)
     if ct_ids:
         cur.execute("SELECT id, hubspot_contact_id FROM prospect_contacts WHERE hubspot_contact_id = ANY(%s) "
                     "AND NOT is_dummy ORDER BY id", (ct_ids,))

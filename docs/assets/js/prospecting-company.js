@@ -212,7 +212,9 @@
     else if (String(ev.new_value || "").indexOf("contact_deleted:") === 0) what = "Se borró el contacto " + esc(ev.new_value.slice(16));
     else if (String(ev.new_value || "").indexOf("contact_moved_to:") === 0) what = "Se asoció el contacto a " + esc(ev.new_value.slice(17));
     else if (String(ev.new_value || "").indexOf("contact_moved_from:") === 0) what = "Se asoció el contacto (antes en " + esc(ev.new_value.slice(19)) + ")";
+    else if (String(ev.new_value || "").indexOf("company_merged:") === 0) what = "Se fusionó con " + esc(ev.new_value.slice(15));
     else what = esc(ev.new_value || "");
+    if (ev.merged_from && !ev.contact_id) what += ' <span class="pr-note">(de la empresa fusionada #' + esc(ev.merged_from) + ")</span>";
     return { who: who, wf: wf, html: subject + what, icon: ev.field === "__note__" ? "fa-regular fa-note-sticky"
       : ev.contact_id ? "fa-regular fa-user" : wf ? "fa-solid fa-diagram-project" : "fa-regular fa-pen-to-square" };
   }

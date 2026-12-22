@@ -23,6 +23,7 @@ from psycopg2.extras import RealDictCursor
 from db import get_connection
 from prospecting import store
 from prospecting import engine
+from prospecting import company_merge
 from prospecting import inbound
 from prospecting import folders as wf_folders
 from prospecting import workflows as wf_store
@@ -922,6 +923,79 @@ def _bulk_delete(obj: str):
             return err
         out = store.delete_companies(cur, ids, actor) if obj == "company" else store.delete_contacts(cur, ids, actor)
     return jsonify({"total": len(ids), **out})
+
+
+# --------------------------------------------------------------------------- #
+# Empresas duplicadas (2026-12-22): lista, fusión a mano y limpieza de las Recycled repetidas.
+# Mismo permiso que Eliminar. Reglas en prospecting/company_merge.py; no dispara workflows.
+# --------------------------------------------------------------------------- #
+@bp.get("/companies/duplicates")
+def companies_duplicates():
+    with _Db() as cur:
+        denied = _gate(cur, staff=True)
+        if denied:
+            return denied
+        if request.args.get("count") == "1":  # el número del botón
+            return jsonify({"summary": company_merge.count(cur)})
+        # `review=1`: sólo las dudosas (la pestaña «A revisar»); leen toda la tabla, van aparte.
+        review = request.args.get("review") == "1"
+        groups = [g for g in company_merge.duplicate_groups(cur, review=review) if (g["kind"] == "review") == review]
+    return jsonify(_json_safe({"summary": company_merge.summary(groups), "groups": groups}))
+
+
+@bp.post("/companies/duplicates/merge")
+def companies_duplicates_merge():
+    """`{keep_id, drop_ids: [...]}`"""
+    body = request.get_json(silent=True) or {}
+    keep = store._to_int(body.get("keep_id"))
+    drops = [store._to_int(x) for x in (body.get("drop_ids") or []) if store._to_int(x)]
+    if not keep or not drops:
+        return jsonify({"error": "Elegí cuál queda y cuáles se fusionan."}), 400
+    try:
+        with _Db() as cur:
+            denied = _gate(cur, staff=True)
+            if denied:
+                return denied
+            res = company_merge.merge_companies(cur, keep, drops, _current_email())
+    except LookupError:
+        return jsonify({"error": "Alguna de esas empresas ya no existe. Volvé a abrir Duplicados."}), 404
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 400
+    company_merge.forget_count()
+    return jsonify(_json_safe(res))
+
+
+@bp.post("/companies/duplicates/clean")
+def companies_duplicates_clean():
+    """Una tanda de la limpieza masiva: `{groups: [[ids], ...]}`, hasta 25 grupos de los que la
+    página mostró. Cada uno se revalida antes de fusionar."""
+    body = request.get_json(silent=True) or {}
+    groups = [[store._to_int(x) for x in g if store._to_int(x)] for g in (body.get("groups") or [])
+              if isinstance(g, list)]
+    if not groups or len(groups) > 25:
+        return jsonify({"error": "Entre 1 y 25 grupos por tanda."}), 400
+    with _Db() as cur:
+        denied = _gate(cur, staff=True)
+        if denied:
+            return denied
+        res = company_merge.merge_auto(cur, groups, _current_email())
+    company_merge.forget_count()
+    return jsonify(_json_safe(res))
+
+
+@bp.post("/companies/duplicates/dismiss")
+def companies_duplicates_dismiss():
+    body = request.get_json(silent=True) or {}
+    ids = [store._to_int(x) for x in (body.get("ids") or []) if store._to_int(x)]
+    if len(ids) < 2:
+        return jsonify({"error": "Faltan las empresas."}), 400
+    with _Db() as cur:
+        denied = _gate(cur, staff=True)
+        if denied:
+            return denied
+        n = company_merge.dismiss(cur, ids, _current_email())
+    company_merge.forget_count()
+    return jsonify({"dismissed": n})
 
 
 @bp.post("/companies/delete")

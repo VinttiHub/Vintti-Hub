@@ -1819,6 +1819,12 @@
       });
     });
     $("prCoImport").addEventListener("click", importCsvModal);
+    // Empresas duplicadas (2026-12-22). Mismo permiso que Eliminar.
+    $("prCoDups").hidden = !ME.can_delete;
+    if (ME.can_delete) refreshCoDupCount();
+    $("prCoDups").addEventListener("click", function () {
+      window.ProspectingContacts.openCompanyDuplicates({ onChanged: function (n) { load(); showCoDupCount(n); } });
+    });
     // Contacto desde cero, con o sin empresa (como en HubSpot, 2026-11-04).
     $("prCtNew").addEventListener("click", function () {
       window.ProspectingContacts.open({ onSaved: function () { loadContacts(); } });
@@ -1829,6 +1835,13 @@
     $("prCtDups").addEventListener("click", function () {
       window.ProspectingContacts.openDuplicates({ onChanged: function () { loadContacts(); refreshDupCount(); } });
     });
+  }
+
+  function showCoDupCount(n) { $("prCoDupsCount").textContent = n ? "(" + n + ")" : ""; }
+  function refreshCoDupCount() {
+    api("/prospecting/companies/duplicates?count=1").then(function (r) {
+      showCoDupCount(r.summary.decide + r.summary.auto);
+    }).catch(function () { $("prCoDupsCount").textContent = ""; });
   }
 
   function refreshDupCount() {

@@ -160,6 +160,28 @@ Código en `backend/prospecting/` (`constants.py`, `store.py`, `workflows.py`) +
   «No son duplicados» → `POST /contacts/duplicates/dismiss` guarda los pares en
   `prospect_contact_not_dup` (autocreada) y no vuelven a aparecer.
 
+### Empresas duplicadas (2026-12-22)
+
+- **Por qué había**: Clay, alta manual y CSV frenan por dominio; HubSpot cruza por SU id, y tiene empresas
+  repetidas (Monkedia: dos ids, mismo dominio). 822 dominios repetidos en el Hub.
+- **La regla vive sólo en `prospecting/company_merge.py::same_company`**: mismo dominio **y** (mismo LinkedIn,
+  o mismo nombre normalizado / uno contenido en el otro). Dominio solo NO alcanza (`linktr.ee` tenía 65 filas;
+  `SHARED_DOMAINS`).
+- **El sync y la importación de empresas ya no crean la segunda**: el id de HubSpot repetido se anota en
+  `prospect_deleted_records` con `merged_into` (stat `duplicada en HubSpot (no se crea)`). Contactos y negocios de
+  HubSpot traducen ese id con `merged_ids()`; Clay, por `clay_record_id`, con `merged_by_clay()`. HubSpot no se toca.
+- **Botón «Duplicados» en Empresas** (permiso de Eliminar): *Para decidir* (2+ que no están en Recycled: elige una
+  persona), *Se limpian solas* (1 activa + Recycled → queda la activa; todas Recycled → la mejor), *A revisar*
+  (sólo comparten dominio o LinkedIn; nunca en la limpieza; se pide aparte porque lee toda la tabla).
+  Rutas `/companies/duplicates` (`?count=1`, `?review=1`), `…/merge`, `…/clean` (`{groups}`, hasta 25: revalida
+  cada grupo con las filas tomadas), `…/dismiss` (`prospect_company_not_dup`). Sin cron, a propósito.
+- **Fusión** (`merge_companies` / `merge_auto`): no dispara workflows (`engine.silenced` + `absorb_new_matches`).
+  Pasan contactos, negocios, bandeja e historial; sólo se completa lo vacío y **nunca** status, owner, start date,
+  semana, Not ICP ni Lead Source. Las inscripciones de la EMPRESA que se va **no** pasan (un «60 días → Recycled»
+  a medias reciclaría a la que queda); las de sus contactos sí. La fila borrada queda en `snapshot`.
+- **`prospect_company_events.merged_from`**: cambios propios de la fusionada. Toda consulta que use el historial de
+  una empresa como dato (reglas, `load_history`, `property_history`) lleva `AND merged_from IS NULL`.
+
 ### Importación y sync desde HubSpot
 
 - **Importación masiva desde HubSpot (2026-11-03)**: `backend/scripts/import_hubspot_companies.py`

@@ -18,7 +18,7 @@ from datetime import datetime, timedelta, timezone
 
 from psycopg2.extras import Json, RealDictCursor, execute_values
 
-from prospecting import engine, inbound, store
+from prospecting import company_merge, engine, inbound, store
 from prospecting.constants import NOT_ICP_REASONS, SIZES, STATUSES
 from prospecting.rules import has_conditions
 from utils.hubspot import HubSpotClient
@@ -597,6 +597,9 @@ def _process_page(cur, page, mapping, owner, fields, dry_run, stats, sample, err
         )
         for r in cur.fetchall():
             by_domain.setdefault(r["domain"], dict(r))
+    # HubSpot tiene empresas repetidas (mismo dominio, otro id): la segunda no se crea en el Hub
+    # (2026-12-22). Se actualiza a medida que la página crea, por si vienen las dos juntas.
+    same_domain = company_merge.by_domain(cur, missing_domains)
 
     # Owners que tocó alguien en el Hub (BDR, workflow, Clay, edición masiva) después de la
     # importación: para esos, la primera vez gana el Hub.
@@ -606,7 +609,7 @@ def _process_page(cur, page, mapping, owner, fields, dry_run, stats, sample, err
         cur.execute(
             """
             SELECT DISTINCT company_id FROM prospect_company_events
-             WHERE company_id = ANY(%s) AND field = 'prospecting_owner_email'
+             WHERE company_id = ANY(%s) AND field = 'prospecting_owner_email' AND merged_from IS NULL
                AND source NOT IN ('hubspot_import', %s)
             """,
             (ids, SYNC_SOURCE),
@@ -627,10 +630,21 @@ def _process_page(cur, page, mapping, owner, fields, dry_run, stats, sample, err
                                                 domain=d.get("domain")):
                 stats["eliminada en el Hub (no se recrea)"] += 1
                 continue
+            if row is None:
+                twin = company_merge.find_same(d, same_domain.get(d.get("domain")))
+                if twin is not None:
+                    if not dry_run:
+                        company_merge.alias_hubspot(cur, d["hubspot_company_id"], d["name"], twin, SYNC_SOURCE)
+                    stats["duplicada en HubSpot (no se crea)"] += 1
+                    continue
             cur.execute("SAVEPOINT hs_company")
             try:
                 kind, out, changes = _apply_one(cur, d, row, mapping, owner, fields, dry_run,
                                                 owner_touched=row is None or row["id"] in owner_touched)
+                if kind == "created" and d.get("domain"):
+                    same_domain.setdefault(d["domain"], []).append(
+                        {"id": out["id"] if out else 0, "name": d["name"], "domain": d["domain"],
+                         "linkedin_url": d.get("linkedin_url"), "prospecting_status": d.get("prospecting_status")})
                 if not dry_run and out is not None and kind != "same":
                     if not catch_up:
                         engine.emit_event(cur, "company", out["id"], "created" if kind == "created" else "updated",

@@ -504,6 +504,211 @@
     }).catch(function (err) { body.innerHTML = '<p class="pr-note">' + esc(err.message) + "</p>"; });
   }
 
+  /* =================================================================
+     Empresas duplicadas (2026-12-22), desde Empresas → «Duplicados».
+     Tres pestañas: «Para decidir» (dos o más que no están en Recycled: una persona elige),
+     «Se limpian solas» (sobran Recycled) y «A revisar» (sólo comparten dominio o LinkedIn;
+     se pide al abrirla porque tarda). La regla vive en backend/prospecting/company_merge.py.
+     opts: {onChanged()} — la tabla y el contador se recargan después de fusionar.
+     ================================================================= */
+  var CD_TABS = [
+    { key: "decide", label: "Para decidir", note: "Dos o más empresas que no están en Recycled. Elegí cuál queda: conserva su status, owner y semana." },
+    { key: "auto", label: "Se limpian solas", note: "Sobran las que están en Recycled. Queda la activa o, si todas están en Recycled, la más completa." },
+    { key: "review", label: "A revisar", note: "Comparten dominio o LinkedIn, pero pueden ser empresas distintas. La limpieza no las toca." },
+  ];
+  var CD_BATCH = 20, CD_PAGE = 60;
+
+  function openCompanyDuplicates(opts) {
+    opts = opts || {};
+    ensurePanel();
+    panel.classList.add("is-open");
+    panel.setAttribute("aria-hidden", "false");
+    pcCurrent = null;
+    document.getElementById("pcEyebrow").textContent = "Empresas";
+    document.getElementById("pcTitle").textContent = "Duplicados";
+    document.getElementById("pcSub").textContent = "Al fusionar, los contactos, negocios e historial pasan a la que queda. No dispara workflows.";
+    mergeMode();
+    var body = document.getElementById("pcBody");
+    var st = { groups: [], review: null, tab: "decide", q: "", shown: CD_PAGE, busy: false };
+    body.innerHTML = '<p class="pr-note">Buscando empresas duplicadas…</p>';
+    // Si mientras carga se abrió otra cosa en el panel, no pisarla.
+    function alive() { return !!document.getElementById("cdRoot"); }
+    function plural(n, one, many) { return n + " " + (n === 1 ? one : many); }
+    function list(tab) { return tab === "review" ? (st.review || []) : st.groups.filter(function (g) { return g.kind === tab; }); }
+    // Si alguien eligió otra que la sugerida, la limpieza masiva no la pisa: ese se fusiona a mano.
+    function cleanable() { return list("auto").filter(function (g) { return g.keep === g.suggested_keep; }); }
+    function person(email) {
+      if (!email) return "sin owner";
+      var b = (P().options().bdrs || []).filter(function (x) { return x.email === email; })[0];
+      return b ? b.name || email : email;
+    }
+
+    function groupHtml(g) {
+      var tag = g.kind === "decide" && g.owners > 1 ? '<span class="cd-warn">' + g.owners + " BDRs distintos</span>" : "";
+      return '<div class="pc-dup" data-g="' + g._i + '">' + g.companies.map(function (c) {
+        var on = c.id === g.keep;
+        var meta = [c.domain || "sin dominio", person(c.prospecting_owner_email), c.week_label, c.lead_source,
+          c.prospecting_start_date ? "inicio " + P().fmtDate(c.prospecting_start_date) : "",
+          c.contact_count ? plural(c.contact_count, "contacto", "contactos") : "",
+          c.deal_count ? plural(c.deal_count, "negocio", "negocios") : ""].filter(Boolean).map(esc).join(" · ");
+        return '<label class="pc-dup__row cd-row' + (on ? " is-keep" : "") + '">' +
+          '<input type="radio" name="cdKeep' + g._i + '" value="' + c.id + '"' + (on ? " checked" : "") + (st.busy ? " disabled" : "") + ">" +
+          '<span class="pc-dup__who"><span><strong>' + esc(c.name) + '</strong> <span class="cd-status">' + esc(c.prospecting_status || "Sin status") + "</span>" +
+          (on ? ' <span class="pc-merge__tag">queda</span>' : "") + '</span><span class="pr-note">' + meta + "</span></span>" +
+          '<a class="cd-open" href="prospecting-company.html?id=' + c.id + '" target="_blank" rel="noopener" title="Abrir ficha" aria-label="Abrir ficha de ' + esc(c.name) + '"><i class="fa-solid fa-arrow-up-right-from-square"></i></a></label>';
+      }).join("") + '<div class="pc-dup__foot cd-foot">' + tag + '<span class="cd-spacer"></span>' +
+        '<button type="button" class="pr-btn pd-mini" data-cd-dismiss' + (st.busy ? " disabled" : "") + ">No son duplicadas</button>" +
+        '<button type="button" class="pr-btn pr-btn--primary pd-mini" data-cd-merge' + (st.busy ? " disabled" : "") + '><i class="fa-solid fa-code-merge"></i> Fusionar</button></div></div>';
+    }
+
+    function draw() {
+      if (!alive()) return;
+      var auto = cleanable(), gone = auto.reduce(function (n, g) { return n + g.companies.length - 1; }, 0);
+      document.getElementById("cdTabs").innerHTML = CD_TABS.map(function (t) {
+        var n = t.key === "review" && !st.review ? "" : " (" + list(t.key).length + ")";
+        return '<button type="button" role="tab" class="cd-tab" aria-selected="' + (st.tab === t.key) + '" data-cd-tab="' + t.key + '">' + t.label + n + "</button>";
+      }).join("");
+      document.getElementById("cdNote").textContent = CD_TABS.filter(function (t) { return t.key === st.tab; })[0].note;
+      var clean = document.getElementById("cdClean");
+      clean.hidden = st.tab !== "auto" || (!auto.length && !st.busy);
+      if (!st.busy) {
+        clean.innerHTML = "<span>Se van <strong>" + plural(gone, "empresa", "empresas") + "</strong> en Recycled y quedan <strong>" + auto.length + "</strong>.</span>" +
+          '<button type="button" class="pr-btn pr-btn--primary" id="cdCleanGo"><i class="fa-solid fa-broom"></i> Limpiar las Recycled repetidas</button>';
+      }
+      var words = propNorm(st.q).split(/\s+/).filter(Boolean);
+      var hits = list(st.tab).filter(function (g) {
+        var hay = propNorm(g.companies.map(function (c) {
+          return [c.name, c.domain, person(c.prospecting_owner_email), c.prospecting_status, c.week_label].join(" ");
+        }).join(" "));
+        return words.every(function (w) { return hay.indexOf(w) !== -1; });
+      });
+      var html = hits.slice(0, st.shown).map(groupHtml).join("");
+      if (hits.length > st.shown) html += '<button type="button" class="pr-btn" data-cd-more>Ver más (' + (hits.length - st.shown) + ")</button>";
+      if (!hits.length) html = '<p class="pr-note">' + (st.tab === "review" && !st.review ? "Buscando…" : words.length ? "Nada coincide." : "No queda nada acá.") + "</p>";
+      document.getElementById("cdList").innerHTML = html;
+    }
+
+    function prep(groups) {
+      groups.forEach(function (g) { g._i = prep.n = (prep.n || 0) + 1; g.keep = g.suggested_keep; });
+      return groups;
+    }
+    function drop(g) {
+      st.groups = st.groups.filter(function (x) { return x !== g; });
+      if (st.review) st.review = st.review.filter(function (x) { return x !== g; });
+    }
+    function changed() { if (opts.onChanged) opts.onChanged(st.groups.length); }
+
+    function loadReview() {
+      P().api("/prospecting/companies/duplicates?review=1").then(function (r) {
+        st.review = prep(r.groups || []);
+        draw();
+      }).catch(function (err) {
+        if (!alive()) return;
+        st.tab = "decide";
+        draw();
+        alert(err.message);
+      });
+    }
+
+    /* De a tandas: cada una se guarda sola; si se corta, lo hecho queda hecho. */
+    function clean() {
+      var todo = cleanable(), total = todo.length;
+      var gone = todo.reduce(function (n, g) { return n + g.companies.length - 1; }, 0);
+      if (!confirm("Se fusionan " + plural(gone, "empresa", "empresas") + " en Recycled con su repetida. Quedan " + total +
+        ".\n\nNo se puede deshacer desde el Hub. ¿Seguimos?")) return;
+      var done = 0, dropped = 0, skipped = 0, failed = 0;
+      st.busy = true;
+      draw();
+      function progress() {
+        var el = document.getElementById("cdClean");
+        if (el) el.innerHTML = '<span role="status"><i class="fa-solid fa-spinner fa-spin"></i> Limpiando… ' + done + " de " + total + "</span>";
+      }
+      function finish(error) {
+        st.busy = false;
+        draw();
+        changed();
+        alert((error ? "Se cortó: " + error + "\n\n" : "") + "Se fusionaron " + plural(dropped, "empresa", "empresas") + "." +
+          (skipped ? "\nGrupos sin tocar porque cambiaron mientras tanto: " + skipped + ". Volvé a abrir Duplicados para verlos." : "") +
+          (failed ? "\n" + plural(failed, "grupo no se pudo", "grupos no se pudieron") + " fusionar." : ""));
+      }
+      function next() {
+        var batch = todo.splice(0, CD_BATCH);
+        if (!batch.length) return finish();
+        progress();
+        P().api("/prospecting/companies/duplicates/clean", { method: "POST",
+          body: JSON.stringify({ groups: batch.map(function (g) { return g.ids; }) }) }).then(function (r) {
+          done += batch.length;
+          dropped += r.dropped;
+          skipped += r.skipped;
+          failed += (r.errors || []).length;
+          batch.forEach(drop);
+          // Panel cerrado o en otra cosa: se termina la tanda y no se sigue a ciegas.
+          if (!alive() || !panel.classList.contains("is-open")) return finish("cerraste el panel; lo que falta sigue en la lista.");
+          next();
+        }).catch(function (err) { finish(err.message); });
+      }
+      next();
+    }
+
+    function onClick(e) {
+      var t = e.target.closest("[data-cd-tab]");
+      if (t) {
+        st.tab = t.getAttribute("data-cd-tab");
+        st.shown = CD_PAGE;
+        draw();
+        if (st.tab === "review" && !st.review) loadReview();
+        return;
+      }
+      if (st.busy) return;
+      if (e.target.closest("#cdCleanGo")) return clean();
+      if (e.target.closest("[data-cd-more]")) { st.shown += CD_PAGE; return draw(); }
+      var box = e.target.closest("[data-g]"), m = e.target.closest("[data-cd-merge]"), d = e.target.closest("[data-cd-dismiss]");
+      if (!box || (!m && !d)) return;
+      var g = list(st.tab).filter(function (x) { return x._i === Number(box.getAttribute("data-g")); })[0];
+      if (!g) return;
+      var btn = m || d, req;
+      if (d) {
+        if (!confirm("¿Marcar como que NO son la misma empresa? No vuelven a aparecer juntas en esta lista.")) return;
+        req = P().api("/prospecting/companies/duplicates/dismiss", { method: "POST", body: JSON.stringify({ ids: g.ids }) });
+      } else {
+        var keep = g.companies.filter(function (c) { return c.id === g.keep; })[0];
+        var others = g.companies.filter(function (c) { return c.id !== g.keep; });
+        if (!confirm("Queda «" + keep.name + "» (" + (keep.prospecting_status || "sin status") + ", " + person(keep.prospecting_owner_email) + ").\n\nSe fusiona" +
+          (others.length === 1 ? "" : "n") + ":\n" + others.map(function (c) {
+            return "• " + c.name + " (" + (c.prospecting_status || "sin status") + ", " + person(c.prospecting_owner_email) + ")";
+          }).join("\n") + "\n\nNo se puede deshacer desde el Hub. ¿Seguimos?")) return;
+        req = P().api("/prospecting/companies/duplicates/merge", { method: "POST",
+          body: JSON.stringify({ keep_id: g.keep, drop_ids: others.map(function (c) { return c.id; }) }) });
+      }
+      btn.disabled = true;
+      req.then(function () {
+        drop(g);
+        draw();
+        changed();
+      }).catch(function (err) { btn.disabled = false; alert(err.message); });
+    }
+
+    P().api("/prospecting/companies/duplicates").then(function (r) {
+      if (document.getElementById("pcTitle").textContent !== "Duplicados" || !panel.classList.contains("is-open")) return;
+      st.groups = prep(r.groups || []);
+      if (!list("decide").length && list("auto").length) st.tab = "auto";
+      body.innerHTML = '<div class="pc-merge" id="cdRoot"><div class="cd-tabs" role="tablist" id="cdTabs"></div>' +
+        '<p class="pr-note" id="cdNote"></p><div class="cd-clean" id="cdClean" hidden></div>' +
+        '<input type="search" class="pr-filter__input" id="cdQ" placeholder="Filtrar por empresa, dominio, BDR o semana…" autocomplete="off">' +
+        '<div class="pc-dups" id="cdList"></div></div>';
+      var root = document.getElementById("cdRoot");
+      root.addEventListener("click", onClick);
+      root.addEventListener("change", function (e) {
+        var box = e.target.closest("[data-g]");
+        if (!box || e.target.type !== "radio") return;
+        list(st.tab).forEach(function (g) { if (g._i === Number(box.getAttribute("data-g"))) g.keep = Number(e.target.value); });
+        draw();
+      });
+      document.getElementById("cdQ").oninput = function (e) { st.q = e.target.value; st.shown = CD_PAGE; draw(); };
+      draw();
+    }).catch(function (err) { body.innerHTML = '<p class="pr-note">' + esc(err.message) + "</p>"; });
+  }
+
   /* Buscador de propiedades: sin acentos, por palabras (todas tienen que estar). */
   function propNorm(s) {
     return String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
@@ -954,7 +1159,7 @@
   }
 
   window.ProspectingContacts = { open: open, completeFlow: completeFlow, close: close, fmtLocal: fmtLocal,
-    openDuplicates: openDuplicates,
+    openDuplicates: openDuplicates, openCompanyDuplicates: openCompanyDuplicates,
     fieldControl: control, readFieldValue: readValue, toggleChip: toggleChip, sameValue: sameValue,
     companyPropsHtml: companyPropsHtml, companyPropsPatch: companyPropsPatch, bindCompanyProps: bindCompanyProps,
     newCompanyModal: newCompanyModal };

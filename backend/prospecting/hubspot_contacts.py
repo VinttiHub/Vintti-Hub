@@ -23,7 +23,7 @@ from datetime import datetime
 
 from psycopg2.extras import Json, RealDictCursor, execute_values
 
-from prospecting import engine, inbound, store
+from prospecting import company_merge, engine, inbound, store
 from prospecting.contact_fields import CONTACT_FIELDS, CONTACT_FIELDS_BY_KEY
 from prospecting.hubspot_companies import (
     BOOTSTRAP,
@@ -220,6 +220,9 @@ def resolve_companies(cur, items: list[dict]) -> None:
         )
         for r in cur.fetchall():
             by_hs.setdefault(r["hubspot_company_id"], r["id"])
+        # Empresa fusionada en el Hub (2026-12-22): su id de HubSpot apunta a la que quedó.
+        for hid, cid in company_merge.merged_ids(cur, hs_ids).items():
+            by_hs.setdefault(hid, cid)
     for it in items:
         ordered = sorted(it["assoc"], key=lambda a: not a[1])  # la Primary primero
         it["company_id"] = next((by_hs[c] for c, _ in ordered if c in by_hs), None)

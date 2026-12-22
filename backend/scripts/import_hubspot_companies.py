@@ -66,7 +66,7 @@ except Exception:
 from psycopg2.extras import Json, RealDictCursor, execute_values  # noqa: E402
 
 from db import get_connection  # noqa: E402
-from prospecting import engine, store  # noqa: E402
+from prospecting import company_merge, engine, store  # noqa: E402
 from prospecting.rules import has_conditions  # noqa: E402
 from utils.hubspot import HubSpotClient  # noqa: E402
 
@@ -133,6 +133,9 @@ class Importer:
             for r in cur.fetchall():
                 by_domain.setdefault(r["domain"], r)
 
+        # HubSpot tiene empresas repetidas (mismo dominio, otro id): la segunda no se crea.
+        same_domain = company_merge.by_domain(cur, domains)
+        merged = company_merge.merged_ids(cur, hs_ids)
         new_rows, updates = [], []
         claimed: set[int] = set()
         for d in rows:
@@ -145,6 +148,18 @@ class Importer:
                 if not d.get("name"):
                     self.stats["sin_nombre_ni_dominio"] += 1
                     continue
+                if d["hubspot_company_id"] in merged:
+                    self.stats["fusionada_en_el_hub"] += 1
+                    continue
+                pool = same_domain.setdefault(d["domain"], []) if d["domain"] else []
+                twin = company_merge.find_same(d, pool)
+                if twin is not None:
+                    self.stats["duplicada_en_hubspot_no_se_crea"] += 1
+                    # Si la gemela viene en este mismo lote todavía no tiene id: la ata el sync.
+                    if self.apply and twin["id"]:
+                        company_merge.alias_hubspot(cur, d["hubspot_company_id"], d["name"], twin, "hubspot_import")
+                    continue
+                pool.append({"id": 0, **{k: d.get(k) for k in ("name", "domain", "linkedin_url", "prospecting_status")}})
                 new_rows.append(d)
                 continue
             claimed.add(existing["id"])
