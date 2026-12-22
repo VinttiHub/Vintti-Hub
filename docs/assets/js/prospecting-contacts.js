@@ -255,7 +255,7 @@
         body += '<section class="pr-section" data-pc-extra><h3 class="pr-section__title">Workflows</h3><ul class="pr-events">' +
           c.enrollments.map(function (e) {
             return '<li><span class="pr-events__src pr-events__src--wf">' + esc(e.workflow_name) + "</span> · " + esc(e.status) +
-              (e.last_step ? '<div class="pr-note">' + esc(e.last_step) + "</div>" : "") + "</li>";
+              (e.last_step ? '<div class="pr-note">' + esc(window.ProspectingHistory.nameWorkflows(e.last_step)) + "</div>" : "") + "</li>";
           }).join("") + "</ul></section>";
       }
       if (window.ProspectingDeals && (P().me() || {}).can_see_deals) {  // los BDRs no (2026-11-09)
@@ -657,7 +657,7 @@
     if (!events.length) return '<p class="pr-note">Sin cambios todavía.</p>';
     return '<ul class="pr-events">' + events.map(function (ev) {
       var sy = /^sync:(contact|deal|company):(\d+)$/.exec(String(ev.source || ""));
-      var who = String(ev.source || "").indexOf("workflow:") === 0 ? "Workflow " + ev.source.slice(9)
+      var who = String(ev.source || "").indexOf("workflow:") === 0 ? window.ProspectingHistory.workflowOf(ev.source)
         : sy ? "Copiado " + ({ contact: "del contacto", deal: "del negocio", company: "de la empresa" })[sy[1]] + " #" + sy[2]
         : ev.source === "seed" ? "Datos de prueba" : (P().ownerName(ev.actor) || ev.actor || ev.source);
       var what = ev.field === "__note__" ? "Nota: " + esc(ev.new_value)

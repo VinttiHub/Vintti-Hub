@@ -38,10 +38,27 @@
     var m = /^bulk:(\d+)$/.exec(String(src || ""));
     return m ? ' <span class="pr-bulk-tag" title="Cambio hecho con Editar en masa"><i class="fa-solid fa-layer-group"></i> Edición masiva · ' + m[1] + "</span>" : "";
   }
+  /* Workflows por nombre (options.workflow_names; vacío para los BDRs). Texto plano: escapar al usar. */
+  function workflowLabel(id) {
+    var names = (P().options() || {}).workflow_names || {};
+    return names[id] ? "Workflow «" + names[id] + "» (#" + id + ")" : "Workflow #" + id;
+  }
+  /* "workflow:14" → su nombre; null si el cambio no lo hizo un workflow. */
+  function workflowOf(source) {
+    var m = /^workflow:(\d+)$/.exec(String(source || ""));
+    return m ? workflowLabel(m[1]) : null;
+  }
+  /* Textos ya guardados: «Inscripto por el workflow #5» → con el nombre. */
+  function nameWorkflows(text) {
+    return String(text == null ? "" : text).replace(/workflow #(\d+)/gi, function (all, id) {
+      var l = workflowLabel(id);
+      return all.charAt(0) === "w" ? "w" + l.slice(1) : l;
+    });
+  }
   function who(ev) {
     var src = String(ev.source || "");
     if (src.indexOf("bulk:") === 0) return esc(P().ownerName(ev.actor) || ev.actor || "—") + bulkTag(src);
-    if (src.indexOf("workflow:") === 0) return '<i class="fa-solid fa-diagram-project"></i> Workflow #' + esc(src.slice(9));
+    if (src.indexOf("workflow:") === 0) return '<i class="fa-solid fa-diagram-project"></i> ' + esc(workflowOf(src) || src);
     /* Propiedades sincronizadas (backend/prospecting/prop_sync.py): source = "sync:<obj>:<id>". */
     var sy = /^sync:(contact|deal|company):(\d+)$/.exec(src);
     if (sy) return '<i class="fa-solid fa-arrows-rotate"></i> Copiado ' + ({ contact: "del contacto", deal: "del negocio", company: "de la empresa" })[sy[1]] + " #" + sy[2];
@@ -145,5 +162,5 @@
     if (pop && !e.target.closest(".pr-hist")) close();
   }, true);
 
-  window.ProspectingHistory = { open: open, button: button, close: close };
+  window.ProspectingHistory = { open: open, button: button, close: close, workflowOf: workflowOf, nameWorkflows: nameWorkflows };
 })();

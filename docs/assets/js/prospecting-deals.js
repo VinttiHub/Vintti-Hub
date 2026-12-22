@@ -968,7 +968,8 @@
     if (!events.length) return '<p class="pr-note">Sin cambios todavía.</p>';
     return '<ul class="pr-events">' + events.map(function (ev) {
       var src = String(ev.source || "");
-      var who = src === "hubspot_sync" || src === "hubspot_import" ? "HubSpot" : src === "opportunity" ? "Oportunidad del hub"
+      var who = window.ProspectingHistory.workflowOf(src) ? window.ProspectingHistory.workflowOf(src)
+        : src === "hubspot_sync" || src === "hubspot_import" ? "HubSpot" : src === "opportunity" ? "Oportunidad del hub"
         : src === "hub" ? "Hub" : (P().ownerName(ev.actor) || ev.actor || src);
       var hub = hubEventText(ev.new_value);
       var what = hub ? esc(hub)

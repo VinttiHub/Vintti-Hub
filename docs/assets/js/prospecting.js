@@ -2180,7 +2180,7 @@
     if (!events || !events.length) return '<p class="pr-note">No changes yet.</p>';
     return '<ul class="pr-events">' + events.map(function (ev) {
       var isWf = String(ev.source || "").indexOf("workflow:") === 0;
-      var who = isWf ? "Workflow " + ev.source.slice(9)
+      var who = isWf ? window.ProspectingHistory.workflowOf(ev.source)
         : ev.source === "clay" ? "Clay"
         : (ownerName(ev.actor) || ev.actor || ev.source);
       var what = ev.field === "__note__" ? '<span class="pr-events__note">Nota: ' + esc(ev.new_value || "") + "</span>"
@@ -2202,7 +2202,7 @@
         (e.status === "waiting" && e.wake_at ? " · sigue " + fmtDateTime(e.wake_at) : "") + "</span>" +
         '<span class="pr-events__src pr-events__src--wf">' + esc(e.workflow_name) + "</span> · " +
         '<span class="pr-wf-stat pr-wf-stat--' + esc(e.status) + '">' + esc(ENR_LABEL[e.status] || e.status) + "</span>" +
-        (e.last_step ? '<div class="pr-note">' + esc(e.last_step) + "</div>" : "") + "</li>";
+        (e.last_step ? '<div class="pr-note">' + esc(window.ProspectingHistory.nameWorkflows(e.last_step)) + "</div>" : "") + "</li>";
     }).join("") + "</ul></section>";
   }
 

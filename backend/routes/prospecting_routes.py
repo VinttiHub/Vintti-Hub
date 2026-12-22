@@ -159,6 +159,12 @@ def options():
         if denied:
             return denied
         data = store.options(cur)
+        # Para que los historiales digan el nombre y no sólo «Workflow #14». Los BDRs no ven
+        # Workflows: a ellos les sigue llegando el número.
+        data["workflow_names"] = {}
+        if _is_staff(_current_email()):
+            cur.execute("SELECT id, name FROM prospect_workflows")
+            data["workflow_names"] = {str(r["id"]): r["name"] for r in cur.fetchall()}
     return jsonify(data)
 
 

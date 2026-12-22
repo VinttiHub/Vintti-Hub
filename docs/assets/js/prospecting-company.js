@@ -191,15 +191,16 @@
       opportunity_linked: "Vinculado a la oportunidad #", opportunity_unlinked: "Desvinculado de la oportunidad #" }[hub[1]] || hub[1] + " #") + hub[2];
     else what = esc(v);
     var src = String(ev.source || "");
-    var who = src.indexOf("hubspot") === 0 ? "HubSpot" : src === "opportunity" ? "Oportunidad del hub" : src === "hub" ? "Hub"
+    var byWf = window.ProspectingHistory.workflowOf(src);
+    var who = byWf ? byWf : src.indexOf("hubspot") === 0 ? "HubSpot" : src === "opportunity" ? "Oportunidad del hub" : src === "hub" ? "Hub"
       : (P.ownerName(ev.actor) || ev.actor || src);
-    return { who: who, wf: false, html: subject + what, icon: "fa-solid fa-handshake" };
+    return { who: who, wf: !!byWf, html: subject + what, icon: "fa-solid fa-handshake" };
   }
 
   function eventText(ev) {
     if (ev.deal_id) return dealEventText(ev);
     var wf = String(ev.source || "").indexOf("workflow:") === 0;
-    var who = wf ? "Workflow #" + ev.source.slice(9) : ev.source === "clay" ? "Clay" : ev.source === "seed" ? "Datos de prueba"
+    var who = wf ? window.ProspectingHistory.workflowOf(ev.source) : ev.source === "clay" ? "Clay" : ev.source === "seed" ? "Datos de prueba"
       : (P.ownerName(ev.actor) || ev.actor || ev.source);
     var subject = ev.contact_id ? '<span class="pr-co-ev__contact"><i class="fa-regular fa-user"></i> ' + esc(ev.contact_name || "Contacto") + "</span> " : "";
     var f = ev.contact_id ? contactField(ev.field) : companyField(ev.field);
@@ -278,7 +279,7 @@
       return '<li><span class="pr-events__src pr-events__src--wf">' + esc(e.workflow_name) + "</span>" +
         (e.contact_name ? ' <span class="pr-note">· ' + esc(e.contact_name) + "</span>" : "") +
         ' <span class="pr-wf-stat pr-wf-stat--' + esc(e.status) + '">' + esc(LBL[e.status] || e.status) + "</span>" +
-        (e.last_step ? '<div class="pr-note">' + esc(e.last_step) + "</div>" : "") + "</li>";
+        (e.last_step ? '<div class="pr-note">' + esc(window.ProspectingHistory.nameWorkflows(e.last_step)) + "</div>" : "") + "</li>";
     }).join("") + "</ul></div>";
   }
 

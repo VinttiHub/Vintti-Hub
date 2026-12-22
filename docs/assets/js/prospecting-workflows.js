@@ -2341,7 +2341,7 @@
           ? '<input type="checkbox" data-hsel="' + i + '"' + (on ? " checked" : "") + ' aria-label="Seleccionar">' : "") + "</td>" : "") +
         "<td><strong>" + esc(e.company_name) + "</strong>" + (e.is_dummy ? ' <span class="pr-dummy-tag">DUMMY</span>' : "") + "</td>" +
         '<td><span class="pr-wf-stat pr-wf-stat--' + e.status + '">' + esc(STATUS_ONE[e.status] || e.status) + "</span></td>" +
-        '<td class="pr-wf-hlast">' + esc(e.last_step || "—") + "</td>" +
+        '<td class="pr-wf-hlast">' + esc(window.ProspectingHistory.nameWorkflows(e.last_step || "—")) + "</td>" +
         "<td>" + fmtFechaHora(e.enrolled_at) + "</td>" +
         "<td>" + (e.status === "waiting" ? fmtFechaHora(e.wake_at) : "—") + "</td></tr>";
     }).join("");
@@ -2349,7 +2349,7 @@
     var detail = d ? '<aside class="pr-wf-hdetail"><h3>' + esc(d.company_name) + "</h3>" +
       '<p class="pr-note">' + esc(STATUS_ONE[d.status] || d.status) + " · inscripta " + fmtFechaHora(d.enrolled_at) + "</p>" +
       '<ol class="pr-wf-log">' + d.log.map(function (l) {
-        return '<li class="' + (l.ok ? "" : "is-error") + '"><span class="pr-wf-log__at">' + fmtFechaHora(l.at) + "</span>" + esc(l.summary || l.kind) + "</li>";
+        return '<li class="' + (l.ok ? "" : "is-error") + '"><span class="pr-wf-log__at">' + fmtFechaHora(l.at) + "</span>" + esc(window.ProspectingHistory.nameWorkflows(l.summary || l.kind)) + "</li>";
       }).join("") + "</ol>" +
       (canEdit && (d.status === "active" || d.status === "waiting")
         ? '<button type="button" class="pr-btn pr-btn--danger" data-unenroll="' + (d.contact_id || d.company_id) + '">Sacar del workflow</button>' : "") +
