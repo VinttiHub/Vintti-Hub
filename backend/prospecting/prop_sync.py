@@ -69,9 +69,10 @@ LINKS = [
     # 2026-11-27: estaba en los dos y no viajaba.
     ("role_to_hire", "role_to_hire", None, "common"),
 ]
-# SQL Date no va en LINKS: la manda el negocio (al contacto, la primera de sus negocios, en
-# `summary_for_contacts`) y el contacto sólo rellena negocios abiertos sin fecha
-# (`fill_sql_date_from_contact`). Ninguna de las tres políticas es eso.
+# SQL Date no va en LINKS: la manda el negocio (al contacto, la ÚLTIMA de sus negocios, en
+# `summary_for_contacts`) y el contacto sólo rellena negocios abiertos sin fecha que YA llegaron a
+# SQL (`_takes_contact_sql_date`). El SQL es del negocio, no del lead: hasta 2026-12-22 un segundo
+# negocio en Intro Call heredaba la fecha del primero (Gianluca Pavlovic) y HubSpot lo marcaba SQL.
 _IDX = {"contact": 0, "deal": 1, "company": 2}
 
 
@@ -295,6 +296,27 @@ def _emit(cur, out: list, actor: str | None) -> None:
             logging.exception("prop_sync: emit_event %s #%s", target_obj, tid)
 
 
+def contact_sql_date_fits(deal: dict, day: str | None, other_days) -> bool:
+    """¿El negocio puede tomar la SQL Date del contacto? Sólo si él mismo llegó a SQL y esa
+    fecha no es la de otro negocio del contacto."""
+    from prospecting import deals as D
+    return bool(day) and not D.lost_before_sql(deal) and day not in set(other_days)
+
+
+def _takes_contact_sql_date(cur, deal: dict, contact_id: int, day: str | None) -> bool:
+    if not contact_sql_date_fits(deal, day, ()):
+        return False
+    cur.execute(
+        """
+        SELECT d.props->>'sql_date' AS v FROM prospect_deals d
+          JOIN prospect_deal_contacts dc ON dc.deal_id = d.id
+         WHERE dc.contact_id = %s AND d.id <> %s
+        """,
+        (contact_id, deal["id"]),
+    )
+    return contact_sql_date_fits(deal, day, [_day(r["v"]) for r in cur.fetchall()])
+
+
 def pull_into_deal(cur, deal_id: int, actor: str | None) -> list:
     """Negocio nuevo (o contacto recién asociado): completa los VACÍOS del negocio con lo que ya
     tienen su primer contacto y su empresa. Nunca pisa."""
@@ -319,9 +341,11 @@ def pull_into_deal(cur, deal_id: int, actor: str | None) -> list:
             v = comp.get(co_key)
         if not _empty(v):
             pairs.append((d_key, v))
-    # SQL Date: el contacto sólo rellena (ver nota bajo LINKS).
-    if ct and not _empty(ct.get("sql_date")):
-        pairs.append(("sql_date", _day(ct.get("sql_date"))))
+    # SQL Date: sólo si este negocio llegó a SQL (ver nota bajo LINKS).
+    if ct and _empty(fd.get("sql_date")):
+        day = _day(ct.get("sql_date"))
+        if _takes_contact_sql_date(cur, fd, ct["id"], day):
+            pairs.append(("sql_date", day))
     patch = _patch_for(_defs(cur)["deal"], pairs, fd, fill_only=True)
     if not patch:
         return []
@@ -380,7 +404,9 @@ def _summary_patch(deals: list[dict], ct: dict) -> dict:
 
     want = {}
     if sql_dates:
-        want["sql_date"] = min(sql_dates)
+        # La última (pedido de la owner, 2026-12-22; antes la primera): una sola propiedad «SQL
+        # Date» para los workflows. Todas se ven en la ficha (`deals.contact_sql_dates`).
+        want["sql_date"] = max(sql_dates)
     if won:
         want["first_closed_win_date"], want["last_closed_win_date"] = min(won), max(won)
     if lost:
@@ -402,7 +428,7 @@ def _summary_patch(deals: list[dict], ct: dict) -> dict:
 
 def summary_for_contacts(cur, deal_id: int, actor: str | None) -> None:
     """Por cada contacto del negocio, sus resúmenes sobre TODOS sus negocios: First / Last Deep
-    Dive Date, SQL Date (la primera; el negocio manda), First / Last Closed Win y Closed Lost
+    Dive Date, SQL Date (la última; el negocio manda), First / Last Closed Win y Closed Lost
     Date, y los checks First Intro Call Completed / Deep Dive Completed / NDA Signed."""
     from prospecting import deals as D
 
@@ -427,14 +453,16 @@ def summary_for_contacts(cur, deal_id: int, actor: str | None) -> None:
 
 
 def fill_sql_date_from_contact(cur, contact_id: int, actor: str | None) -> None:
-    """SQL Date contacto → negocios ABIERTOS que no la tienen (sólo rellena: el negocio manda)."""
+    """SQL Date contacto → negocios ABIERTOS que llegaron a SQL y no la tienen (sólo rellena:
+    el negocio manda; nunca la fecha de otro negocio del contacto)."""
     ct = _contact(cur, contact_id) or {}
     v = _day(ct.get("sql_date"))
     if not v:
         return
     from prospecting import deals as D
     for d in _open_deals_of_contact(cur, contact_id):
-        if _empty(_flat_deal(d).get("sql_date")):
+        fd = _flat_deal(d)
+        if _empty(fd.get("sql_date")) and _takes_contact_sql_date(cur, fd, contact_id, v):
             D.update_deal(cur, d["id"], {"sql_date": v}, actor, source=f"{SOURCE_PREFIX}contact:{contact_id}")
 
 

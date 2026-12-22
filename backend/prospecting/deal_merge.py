@@ -147,6 +147,10 @@ def merge(cur, keep: dict, drop: dict) -> list:
                 "SELECT %s, contact_id FROM prospect_deal_contacts WHERE deal_id = %s ON CONFLICT DO NOTHING",
                 (keep["id"], drop["id"]))
     cur.execute("UPDATE prospect_company_events SET deal_id = %s WHERE deal_id = %s", (keep["id"], drop["id"]))
+    # Workflows por negocio: el que queda hereda «ya cumplió», si no el aviso saldría dos veces.
+    cur.execute("INSERT INTO prospect_wf_deal_match (workflow_id, contact_id, deal_id, matched_at) "
+                "SELECT workflow_id, contact_id, %s, matched_at FROM prospect_wf_deal_match WHERE deal_id = %s "
+                "ON CONFLICT DO NOTHING", (keep["id"], drop["id"]))
     D._log(cur, keep, SOURCE, None, "merged_from", None, f"{drop['name']} (#{drop['id']})")
     cur.execute("DELETE FROM prospect_deals WHERE id = %s", (drop["id"],))
     # La empresa (2026-11-27): un negocio de HubSpot sin asociación a empresa se queda con la

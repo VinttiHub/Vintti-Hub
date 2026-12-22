@@ -288,8 +288,15 @@ Código en `backend/prospecting/` (`constants.py`, `store.py`, `workflows.py`) +
   `scripts/backfill_prop_sync.py` (en seco reporta diferencias; `--apply` completa sólo las nuevas
   vacías, primero desde HubSpot). Lead Life del contacto NO está en el mapa (lo manejan workflows).
   **2026-11-27**: + Role to Hire (`common`). **SQL Date la manda el negocio** (no va en `LINKS`):
-  al contacto va la primera de sus negocios; el contacto sólo rellena negocios abiertos sin fecha
-  (`fill_sql_date_from_contact`, y en `pull_into_deal`). `summary_for_contacts()` (reemplaza a
+  al contacto va la **última** de sus negocios (2026-12-22, pedido de la owner; antes la primera), para
+  que los workflows usen una sola propiedad «SQL Date»; la ficha lista todas si hay más de una
+  (`deals.contact_sql_dates`, `sql_dates` en `GET /contacts/<id>`); el contacto sólo rellena negocios abiertos sin fecha
+  (`fill_sql_date_from_contact`, y en `pull_into_deal`) **que ya llegaron a SQL, y nunca con la fecha
+  de otro negocio suyo** (`contact_sql_date_fits`, 2026-12-22: el SQL es del negocio, no del lead).
+  Caso Gianluca Pavlovic: su 2º negocio, en Intro Call, heredó la SQL Date del 1º, el envío la mandó a
+  HubSpot y una automatización de allá marcó negocio y contacto SQL (AE). Para sacar una fecha heredada:
+  `scripts/fix_inherited_sql_date.py --deal X --contact Y` (en seco / `--apply`; HubSpot + Hub, sin
+  workflows del Hub). `summary_for_contacts()` (reemplaza a
   `deep_dive_dates_for_contacts`, que sigue adentro) calcula en el contacto, sobre TODOS sus
   negocios: SQL Date, First/Last Deep Dive, First/Last Closed Win y Closed Lost Date (fecha del
   negocio o, si falta, `stage_dates`) y los checks First Intro Call Completed (≥ SQL), Deep Dive

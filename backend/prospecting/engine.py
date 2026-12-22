@@ -107,6 +107,8 @@ def filter_snapshot(cur, company_ids, contact_ids, now: datetime | None = None) 
             continue
         out[wf["id"]] = set(matching_ids(cur, wf["trigger"].get("conditions"), now, False, company_ids,
                                          obj_of(wf), contact_ids))
+        if per_deal(wf):
+            out[("deals", wf["id"])] = deal_pairs(cur, wf, now, out[wf["id"]])
     return out
 
 
@@ -119,7 +121,9 @@ def absorb_new_matches(cur, before: dict, company_ids, contact_ids, now: datetim
     n = 0
     for wf_id, ids in after.items():
         new = sorted(ids - before.get(wf_id, set()))
-        if new:
+        if isinstance(wf_id, tuple):  # ("deals", id): pares (contacto, negocio) de un `per_deal`
+            _record_pairs(cur, wf_id[1], new, now)
+        elif new:
             snapshot_matches(cur, {"id": wf_id}, now, new)
             n += len(new)
     return n
@@ -307,28 +311,41 @@ def deals_of(cur, obj: str, record_id: int) -> list[dict]:
     """Los negocios asociados (de un contacto por prospect_deal_contacts, de una empresa por
     company_id), como los lee una condición `deal.*`: props aplanadas + `stage` y `pipeline`
     con el mismo valor que su expresión SQL en objects._deal_condition_fields()."""
-    from prospecting.deals import _flatten
-    from prospecting.objects import entered_key
-
     if obj == "contact":
         cur.execute("SELECT d.* FROM prospect_deals d JOIN prospect_deal_contacts dc ON dc.deal_id = d.id "
                     "WHERE dc.contact_id = %s", (record_id,))
     else:
         cur.execute("SELECT d.* FROM prospect_deals d WHERE d.company_id = %s", (record_id,))
-    out = []
+    return [_condition_deal(r) for r in cur.fetchall()]
+
+
+def deals_by_contact(cur, contact_ids) -> dict:
+    """deals_of() de muchos contactos en una consulta: {contacto: [negocios]}."""
+    cur.execute("SELECT dc.contact_id AS _cid, d.* FROM prospect_deals d "
+                "JOIN prospect_deal_contacts dc ON dc.deal_id = d.id WHERE dc.contact_id = ANY(%s)",
+                (list(contact_ids),))
+    out: dict = {}
     for r in cur.fetchall():
-        d = _flatten(r)
-        d["stage"] = f"{r['pipeline_key']}:{r['stage_key']}"
-        d["pipeline"] = r["pipeline_key"]
-        # _flatten pasa amount a float y close_date a texto (es para la API): la condición
-        # compara como el SQL, con número y fecha.
-        d["close_date"] = r["close_date"]
-        # Date entered de cada etapa: misma clave que objects.entered_key().
-        for ps, ts in (r.get("stage_dates") or {}).items():
-            pk, _, sk = ps.partition(":")
-            d[entered_key(pk, sk)] = ts
-        out.append(d)
+        r = dict(r)
+        out.setdefault(r.pop("_cid"), []).append(_condition_deal(r))
     return out
+
+
+def _condition_deal(r) -> dict:
+    from prospecting.deals import _flatten
+    from prospecting.objects import entered_key
+
+    d = _flatten(r)
+    d["stage"] = f"{r['pipeline_key']}:{r['stage_key']}"
+    d["pipeline"] = r["pipeline_key"]
+    # _flatten pasa amount a float y close_date a texto (es para la API): la condición
+    # compara como el SQL, con número y fecha.
+    d["close_date"] = r["close_date"]
+    # Date entered de cada etapa: misma clave que objects.entered_key().
+    for ps, ts in (r.get("stage_dates") or {}).items():
+        pk, _, sk = ps.partition(":")
+        d[entered_key(pk, sk)] = ts
+    return d
 
 
 def related_of(cur, obj: str, row: dict, deals: bool = True) -> dict:
@@ -634,6 +651,84 @@ def snapshot_matches(cur, wf: dict, now: datetime, matching: list[int]) -> None:
             """,
             (wf["id"], rid, now),
         )
+    snapshot_deals(cur, wf, now, matching)
+
+
+# ---- Disparo por negocio (`settings.per_deal`, 2026-12-22) ---- #
+# `deal.x` = «tiene algún negocio que…»: un contacto que ya fue SQL lo cumple siempre, y su
+# segundo SQL no disparaba nada. Con per_deal el workflow recuerda qué negocios ya cumplieron
+# y vuelve a inscribir al contacto cuando cumple uno nuevo.
+def per_deal(wf: dict) -> bool:
+    t = wf.get("trigger") or {}
+    conds = t.get("conditions")
+    return bool((wf.get("settings") or {}).get("per_deal")) and obj_of(wf) == "contact" \
+        and t.get("type") == "filter" and has_conditions(conds) \
+        and any(str(r.get("field")).startswith("deal.") for g in conds["groups"] for r in g["rules"])
+
+
+def deal_pairs(cur, wf: dict, now: datetime, contact_ids) -> set:
+    """{(contacto, negocio)} que cumplen el disparador mirando cada negocio por separado."""
+    ids = sorted({int(i) for i in contact_ids})
+    if not ids:
+        return set()
+    conds = wf["trigger"]["conditions"]
+    fields = [str(r.get("field")) for g in conds["groups"] for r in g["rules"]]
+    cur.execute(
+        """
+        SELECT ct.*, c.name AS company_name FROM prospect_contacts ct
+          LEFT JOIN prospect_companies c ON c.id = ct.company_id WHERE ct.id = ANY(%s)
+        """,
+        (ids,),
+    )
+    rows = {r["id"]: store._flatten_contact(r) for r in cur.fetchall()}
+    history = load_history(cur, ids, "contact") if uses_history(conds) else {}
+    deals = deals_by_contact(cur, ids)
+    needs_company = any(f.startswith("company.") for f in fields)
+    out = set()
+    for cid, row in rows.items():
+        mine = deals.get(cid) or []
+        if not mine:
+            continue
+        rel = related_of(cur, "contact", row, deals=False) if needs_company else {}
+        for d in mine:
+            if matches(conds, row, as_of_of(now), now, history.get(cid, {}), obj="contact",
+                       related={**rel, "deals": [d]}):
+                out.add((cid, d["id"]))
+    return out
+
+
+def _record_pairs(cur, wf_id: int, pairs, now: datetime) -> None:
+    pairs = sorted(pairs)
+    if pairs:
+        cur.execute(
+            """
+            INSERT INTO prospect_wf_deal_match (workflow_id, contact_id, deal_id, matched_at)
+            SELECT %s, t.c, t.d, %s FROM unnest(%s::bigint[], %s::bigint[]) AS t(c, d)
+            ON CONFLICT DO NOTHING
+            """,
+            (wf_id, now, [c for c, _ in pairs], [d for _, d in pairs]),
+        )
+
+
+def snapshot_deals(cur, wf: dict, now: datetime, contact_ids) -> None:
+    """Anota los negocios que cumplen hoy, sin inscribir a nadie."""
+    if per_deal(wf):
+        _record_pairs(cur, wf["id"], deal_pairs(cur, wf, now, contact_ids), now)
+
+
+def _sync_deals(cur, wf: dict, now: datetime, matching: set, gone: list) -> set:
+    """Contactos con un negocio NUEVO que cumple. Deja la memoria al día."""
+    pairs = deal_pairs(cur, wf, now, matching)
+    cur.execute(
+        "SELECT contact_id, deal_id FROM prospect_wf_deal_match WHERE workflow_id = %s AND contact_id = ANY(%s)",
+        (wf["id"], sorted(matching | set(gone))),
+    )
+    prev = {(r["contact_id"], r["deal_id"]) for r in cur.fetchall()}
+    for c, d in sorted(prev - pairs):
+        cur.execute("DELETE FROM prospect_wf_deal_match WHERE workflow_id = %s AND contact_id = %s AND deal_id = %s",
+                    (wf["id"], c, d))
+    _record_pairs(cur, wf["id"], pairs - prev, now)
+    return {c for c, _ in pairs - prev}
 
 
 def _sync_filter(cur, wf: dict, now: datetime, dummy_only: bool, company_id: int | None, actor,
@@ -658,7 +753,12 @@ def _sync_filter(cur, wf: dict, now: datetime, dummy_only: bool, company_id: int
             "UPDATE prospect_wf_match SET matching = FALSE, changed_at = %s WHERE workflow_id = %s AND record_id = %s",
             (now, wf["id"], c),
         )
-    snapshot_matches(cur, wf, now, newly)
+    if per_deal(wf):
+        again = _sync_deals(cur, wf, now, matching, gone) - set(newly)
+        snapshot_matches(cur, wf, now, newly)
+        newly = sorted(set(newly) | again)
+    else:
+        snapshot_matches(cur, wf, now, newly)
     return len(enroll_many(cur, wf, newly, "trigger", now, actor))
 
 

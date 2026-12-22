@@ -1762,8 +1762,20 @@
         ? '<label class="pr-wf-reenroll"><span class="pr-switch pr-switch--sm"><input type="checkbox" data-set="reenroll"' + (draft.reenroll ? " checked" : "") + dis() + "><span></span></span>" +
           "<span><strong>Reinscripción</strong>: " + (curObj === "contact" ? "un contacto" : "una empresa") + " puede volver a entrar " +
           (t.type === "filter" ? "cada vez que vuelva a cumplir las condiciones (después de haber dejado de cumplirlas)." : "cada vez que se dispare.") +
-          "</span></label>" : "") +
+          "</span></label>" +
+          (canPerDeal() ? '<label class="pr-wf-reenroll"><span class="pr-switch pr-switch--sm"><input type="checkbox" data-set="per_deal"' +
+            ((draft.settings || {}).per_deal && draft.reenroll ? " checked" : "") + (draft.reenroll ? dis() : " disabled") + "><span></span></span>" +
+            "<span><strong>Por cada negocio</strong>: volver a inscribir al contacto cuando otro de sus negocios cumpla las condiciones" +
+            " (p. ej. su segundo SQL). Al prenderlo no entra nadie por los negocios que ya cumplen.</span></label>" : "") : "") +
       "</div>";
+  }
+
+  /* Disparo por negocio: sólo contactos, con alguna condición `deal.x`. Igual que engine.per_deal(). */
+  function canPerDeal() {
+    var t = draft.trigger;
+    return curObj === "contact" && t.type === "filter" && hasConds(t.conditions) && t.conditions.groups.some(function (g) {
+      return g.rules.some(function (r) { return String(r.field).indexOf("deal.") === 0; });
+    });
   }
 
   function optionalConds(key, conds, label) {

@@ -473,6 +473,18 @@ def ensure_schema(cur) -> None:
     # Negocios (deals.py, 2026-11-04).
     from prospecting import deals
     deals.ensure_schema(cur)
+    # Qué negocios ya cumplieron en los workflows `settings.per_deal` (engine, 2026-12-22).
+    cur.execute(
+        """
+        CREATE TABLE IF NOT EXISTS prospect_wf_deal_match (
+            workflow_id  BIGINT NOT NULL REFERENCES prospect_workflows(id) ON DELETE CASCADE,
+            contact_id   BIGINT NOT NULL REFERENCES prospect_contacts(id) ON DELETE CASCADE,
+            deal_id      BIGINT NOT NULL REFERENCES prospect_deals(id) ON DELETE CASCADE,
+            matched_at   TIMESTAMPTZ NOT NULL,
+            PRIMARY KEY (workflow_id, contact_id, deal_id)
+        )
+        """
+    )
     # Propiedades editables desde la página (properties.py, 2026-11-25) + props de empresa.
     from prospecting import properties
     properties.ensure_schema(cur)
@@ -2469,6 +2481,7 @@ def get_contact(cur, contact_id: int) -> dict | None:
     out["events"] = [dict(r) for r in cur.fetchall()]
     from prospecting import deals
     out["deals"] = deals.contact_deals(cur, contact_id)
+    out["sql_dates"] = deals.contact_sql_dates(cur, contact_id)
     return out
 
 

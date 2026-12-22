@@ -184,7 +184,15 @@ def update_workflow(cur, wf_id: int, body: dict, actor: str) -> dict | None:
         (d["name"], d["description"], d["reenroll"], Json(d["trigger"]), Json(d["steps"]),
          Json(d["unenroll"]), Json(d["goal"]), Json(d["settings"]), actor, wf_id),
     )
-    return get_workflow(cur, wf_id)
+    result = get_workflow(cur, wf_id)
+    # «Por cada negocio» recién prendido (o con otras condiciones): los negocios que ya cumplen
+    # quedan anotados sin inscribir a nadie.
+    from prospecting import engine
+    if engine.per_deal(result) and (not engine.per_deal(current) or current["trigger"] != result["trigger"]):
+        now = engine.utcnow()
+        engine.snapshot_deals(cur, result, now, engine.matching_ids(
+            cur, result["trigger"]["conditions"], now, False, None, result["object"]))
+    return result
 
 
 def set_enabled(cur, wf_id: int, enabled: bool, actor: str, include_existing: bool = False) -> dict | None:

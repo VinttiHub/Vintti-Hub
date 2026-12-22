@@ -20,6 +20,11 @@
   function esc(v) { return P().esc(v); }
   function schema() { return (P().options().objects || {}).contact || { fields: [], groups: [], required_on_qualified: [] }; }
   // Ocultas desde Configuración → Propiedades: no se muestran en la ficha.
+  /* SQL Date = la última de sus negocios; si tuvo más de una, se listan todas debajo. */
+  function sqlDatesNote(c) {
+    var ds = c.sql_dates || [];
+    return ds.length > 1 ? '<span class="pr-note">Todas: ' + ds.map(P().fmtDate).join(" · ") + "</span>" : "";
+  }
   function fieldsOf(group) { return schema().fields.filter(function (f) { return f.group === group && !f.hidden; }); }
   // Obligatorias (Configuración → Propiedades): frenan al crear y no se pueden vaciar.
   function alwaysRequired(fields) {
@@ -239,7 +244,7 @@
             (f.description ? ' title="' + esc(f.description) + '"' : "") + ">" +
             '<span class="pr-filter__label">' + esc(f.label) + (isReq ? ' <span class="pc-req">*</span>' : "") +
               (!isNew && window.ProspectingHistory ? window.ProspectingHistory.button("contact", c.id, f.key) : "") + "</span>" +
-            control(f, c[f.key]) + "</label>";
+            control(f, c[f.key]) + (f.key === "sql_date" ? sqlDatesNote(c) : "") + "</label>";
         }).join("") + "</div></details>";
     });
     if (!isNew) {

@@ -86,6 +86,13 @@
   Win (Proceso De Contratación)») y `pipeline`. Las opciones salen de la base
   (`workflows.deal_condition_options()` → `Ctx.deal_options` y `workflow_schema.deal_fields`);
   en Python, `engine.deals_of()` arma las mismas columnas que la expresión SQL.
+- **«Por cada negocio» (`settings.per_deal`, 2026-12-22)**: `deal.x` = «tiene algún negocio que…», así
+  que quien ya fue SQL lo cumple siempre y su segundo SQL no disparaba el #14. Con la opción (sólo
+  workflows de contacto por condiciones con algún `deal.*`; apagada por defecto) `_sync_filter` evalúa
+  cada negocio por separado (`engine.deal_pairs()`) y reinscribe al contacto cuando cumple uno nuevo.
+  Memoria: `prospect_wf_deal_match`. Prenderla o cambiar las condiciones anota los que ya cumplen sin
+  inscribir a nadie. Quien escriba `prospect_wf_match` a mano para «blindar» contactos tiene que llamar
+  también a `engine.snapshot_deals()`. `deal_merge.merge()` pasa la memoria al negocio que queda.
 - **Acción «Crear registro (negocio)» (`create_deal`, 2026-11-05)**: contactos y empresas.
   `pipeline_key` + `stage_key` (validados contra `Ctx.deal_options["stage"]`), `owner_email`,
   `name` con tokens y `values` opcionales del catálogo de negocios. **Un negocio nuevo del pipeline

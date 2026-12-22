@@ -5,10 +5,11 @@
 etapa, al asociar contactos y al editar las fechas del negocio). Este script los iguala sobre lo
 que ya existía:
 
-- Contacto ← todos sus negocios: SQL Date (la primera), First / Last Closed Win Date,
+- Contacto ← todos sus negocios: SQL Date (la última), First / Last Closed Win Date,
   First / Last Closed Lost Date, y los checks First Intro Call Completed / Deep Dive Completed /
   NDA Signed (sólo se prenden). Nunca vacía un valor que el contacto ya tiene.
-- Negocio ABIERTO sin SQL Date ← la SQL Date de su contacto (sólo rellena).
+- Negocio ABIERTO que llegó a SQL, sin SQL Date ← la de su contacto, si no es la de otro negocio
+  suyo (`prop_sync.contact_sql_date_fits`).
 
 En seco (por defecto) sólo reporta. Sin dummies.
 
@@ -16,6 +17,7 @@ Uso:
     cd backend
     python scripts/backfill_contact_summaries.py
     python scripts/backfill_contact_summaries.py --apply
+    python scripts/backfill_contact_summaries.py --only sql_date [--apply]   # sólo esa propiedad del contacto
 """
 from __future__ import annotations
 
@@ -47,6 +49,7 @@ SOURCE = "sync:backfill_contact_summaries"
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--apply", action="store_true")
+    ap.add_argument("--only", help="una sola propiedad del contacto; no toca negocios")
     args = ap.parse_args()
     conn = get_connection()
     cur = conn.cursor(cursor_factory=RealDictCursor)
@@ -75,15 +78,18 @@ def main() -> None:
         if not ct:
             continue
         patch = PS._summary_patch([d for d, _ in rows], ct)
+        if args.only:
+            patch = {k: v for k, v in patch.items() if k == args.only}
         if patch:
             ct_todo.append((cid, patch))
         sql = patch.get("sql_date") or PS._day(ct.get("sql_date"))
-        if sql:
+        if sql and not args.only:
             for d, closed in rows:
                 if PS._empty(d.get("sql_date")):
                     if closed:
                         closed_missing += 1
-                    else:
+                    elif PS.contact_sql_date_fits(d, sql, [PS._day(o.get("sql_date")) for o, _ in rows
+                                                           if o["id"] != d["id"]]):
                         deal_todo.setdefault(d["id"], (cid, sql))
 
     c = Counter(k for _, p in ct_todo for k in p)

@@ -343,6 +343,7 @@ def shield(cur, contact_ids: list[int], stats: Counter) -> None:
                 [(wf["id"], h, True, now) for h in hits],
                 page_size=len(hits),
             )
+            engine.snapshot_deals(cur, wf, now, hits)
             stats[f"blindados en workflow #{wf['id']}"] += len(hits)
 
 

@@ -981,6 +981,21 @@ def set_contacts(cur, deal_id: int, contact_ids: list[int], actor: str | None, s
     return {"added": add, "removed": drop}
 
 
+def contact_sql_dates(cur, contact_id: int) -> list[str]:
+    """Todas las SQL Dates distintas de los negocios de un contacto, la última primero. La
+    propiedad `sql_date` del contacto guarda sólo la última (`prop_sync._summary_patch`)."""
+    cur.execute(
+        """
+        SELECT DISTINCT LEFT(d.props->>'sql_date', 10) AS day
+          FROM prospect_deals d JOIN prospect_deal_contacts dc ON dc.deal_id = d.id
+         WHERE dc.contact_id = %s AND NULLIF(d.props->>'sql_date', '') IS NOT NULL
+         ORDER BY day DESC
+        """,
+        (contact_id,),
+    )
+    return [r["day"] for r in cur.fetchall()]
+
+
 def _contact_names(cur, ids: list[int]) -> dict:
     if not ids:
         return {}
