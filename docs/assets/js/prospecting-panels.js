@@ -19,6 +19,8 @@
     "#087f5b", "#8f5a00", "#3b5bdb", "#c92a2a", "#5f3dc4", "#2b8a3e",
     "#b8860b", "#0c8599", "#ae3ec9", "#f76707", "#364fc7", "#d6336c", "#74b816", "#495057"];
   var personColor = {};
+  // Exclusión que aplica el backend en todas las métricas (panels.py → VINTTI_AI_PEOPLE).
+  var NO_AI = "No incluye lo de Mia ni Valentina Cadirola (Vintti AI).";
   function setPeople(emails) {
     personColor = {};
     emails.forEach(function (e, i) { personColor[e] = PALETTE[i % PALETTE.length]; });
@@ -682,10 +684,10 @@
       var d = st.def || {};
       q("[data-def]").innerHTML = "<strong>Cómo se cuenta.</strong> " + M.def + " " +
         (d.team ? "Sólo el equipo " + esc(opts.team || "") + ": " + esc(d.team.join(", ")) + ". " : "") +
-        "Igual que el reporte de HubSpot: Scheduled By conocido y fuera de " + esc((d.excluded_schedulers || []).join(", ")) +
+        "Filtros del reporte de HubSpot: Scheduled By conocido y fuera de " + esc((d.excluded_schedulers || []).join(", ")) +
         ((d.internal_domains || []).length ? "; contactos fuera del equipo interno (" +
           esc(d.internal_domains.map(function (x) { return "@" + x; }).join(", ")) + ")" : "") +
-        "; con Meeting Date &amp; Time cargada. Se calcula en vivo con los datos del Hub.";
+        "; con Meeting Date &amp; Time cargada. " + NO_AI + " Se calcula en vivo con los datos del Hub.";
     }
 
     function renderMs() {
@@ -920,7 +922,7 @@
           '<button type="button" class="pr-btn pp-reset" data-reset hidden title="Volver a los filtros de inicio">' +
             '<i class="fa-solid fa-rotate-left"></i> Restablecer</button>' +
         "</div></header>" +
-      '<div class="pp-def" data-def hidden><strong>Cómo se cuenta.</strong> ' + M.def + "</div>" +
+      '<div class="pp-def" data-def hidden><strong>Cómo se cuenta.</strong> ' + M.def + " " + NO_AI + "</div>" +
       '<div class="pp-kpis" data-kpis></div>' +
       '<div class="pp-chart" data-chart></div>' +
       '<div class="pp-rank" data-rank></div>';

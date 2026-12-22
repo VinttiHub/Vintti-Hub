@@ -517,10 +517,16 @@ Código en `backend/prospecting/` (`constants.py`, `store.py`, `workflows.py`) +
   que la owner pasa de a uno. `GET /prospecting/panels/<key>?from=&to=` (cualquiera con acceso) →
   `backend/prospecting/panels.py` (`PANELS`) devuelve **filas a nivel registro**, y
   `docs/assets/js/prospecting-panels.js` agrupa por período (mes / semana / trimestre) y persona:
-  barra, celda del ranking y detalle salen de las mismas filas. En vivo, sin caché. **SQLs by BDR** =
+  barra, celda del ranking y detalle salen de las mismas filas. En vivo, sin caché.
+  **Sin Mia ni Valentina Cadirola en ninguna métrica (Vintti AI; owner, 2026-12-22)**:
+  `panels.VINTTI_AI_PEOPLE`, por Scheduled By o Prospecting Owner. **Sólo por persona**: un lead de
+  Vintti AI que agenda una BDR le cuenta a ella (no filtrar por el check `vintti_ai` ni por el
+  pipeline; la owner lo descartó). Vale para Paneles, «Faltan datos», Outbound Review y Weekly Sales
+  Scores. Las cuadraturas «exactas» con HubSpot de abajo son anteriores a esto. En `people_order`
+  las dos conservan su lugar para no correr colores. **SQLs by BDR** =
   contactos distintos por SQL Date del negocio asociado × Scheduled By, con los 5 filtros del reporte
   de HubSpot: Scheduled By conocido y fuera de `EXCLUDED_SCHEDULERS` (bahia, agustin, mariano,
-  valentinacadirola), email fuera de `@vintti.com` («Internal Team»), Meeting Date & Time conocido
+  mia, valentinacadirola), email fuera de `@vintti.com` («Internal Team»), Meeting Date & Time conocido
   (HubSpot pedía > 2026-01-01; acá el corte lo da Desde/Hasta) y negocio con SQL Date. Cuadra exacto
   con HubSpot (ene–nov 2026: 6/8/12/12/19/14/14/6/9/16/2). **No hay datos antes de dic-2025**: «SQL
   Date» arranca el 25-11-2025. Cada BDR tiene un color fijo en el ranking (`PALETTE`, por email).
@@ -561,8 +567,7 @@ Código en `backend/prospecting/` (`constants.py`, `store.py`, `workflows.py`) +
   colores en `PALETTE`.
   **Lead Quality** (subtítulo «Reasons why intro call were not SQL», 2026-11-07): `panels.lead_quality()`
   = contactos con **MQL (AE) Lost Reason** por mes de Meeting Date & Time (UTC); Scheduled By conocido y
-  fuera de `LQ_EXCLUDED_SCHEDULERS` (bahia, agustin, mariano: **Valentina sí cuenta**, va al final de
-  `people_order` para no correr colores). «Lead Life alguna vez Closed Lost» no se aplica: todos los
+  fuera de `LQ_EXCLUDED_SCHEDULERS` (bahia, agustin, mariano y, desde el 2026-12-22, mia y valentinacadirola). «Lead Life alguna vez Closed Lost» no se aplica: todos los
   que tienen motivo lo cumplen. **Cuenta el motivo del Hub, incluido el copiado del negocio por
   `prop_sync`** (decisión de la owner): da 175 contra 162 de HubSpot, cuyos contactos no tienen el
   motivo que sí tiene su negocio (`deal_lost_reason`). El panel general desglosa por motivo

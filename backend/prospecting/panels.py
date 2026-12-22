@@ -15,13 +15,21 @@ from prospecting.constants import BDR_ROLE_PATTERN, NOT_ICP_REASONS, TEAM_LEADS
 # --------------------------------------------------------------------------- #
 # SQLs by BDR — réplica del reporte de HubSpot (filtros de la owner, 2026-11-06)
 # --------------------------------------------------------------------------- #
-# Scheduled By que el reporte deja afuera: no son BDRs (AEs / dirección).
-EXCLUDED_SCHEDULERS = (
+# El equipo de Vintti AI queda fuera de TODAS las métricas (owner, 2026-12-22). Se excluye SÓLO
+# por persona: si una BDR agenda un lead de Vintti AI, le cuenta a ella (no filtrar por el check
+# «Vintti AI» ni por el pipeline).
+VINTTI_AI_PEOPLE = (
+    "mia@vintti.com",               # Mia Cavanagh
+    "valentinacadirola@vintti.com", # Valentina Cadirola
+)
+# AEs / dirección: no son BDRs.
+_AE_SCHEDULERS = (
     "bahia@vintti.com",             # Bahía Larcamón
     "agustin@vintti.com",           # Agustín Morrone
     "mariano@vintti.com",           # Mariano Salinas
-    "valentinacadirola@vintti.com", # Valentina Cadirola
 )
+# Scheduled By que los paneles dejan afuera.
+EXCLUDED_SCHEDULERS = _AE_SCHEDULERS + VINTTI_AI_PEOPLE
 # Equipos con su propio panel: «Scheduled By es cualquiera de …» del reporte de HubSpot.
 # Desde 2026-12-17 es sólo RESPALDO: el equipo sale de `users.lider` (team_map()); esta lista
 # cuenta para quien no tiene a Ana/Justo de líder en el Hub (los que ya no son BDR: Abril…).
@@ -210,8 +218,9 @@ def intro_calls(cur, date_from: date | None, date_to: date | None, team: str | N
     }
 
 
-# Lead Quality: el reporte de HubSpot excluye a estos 3 (Valentina Cadirola sí cuenta acá).
-LQ_EXCLUDED_SCHEDULERS = ("bahia@vintti.com", "agustin@vintti.com", "mariano@vintti.com")
+# Lead Quality: el reporte de HubSpot excluye a los AEs; Vintti AI, desde 2026-12-22 (antes
+# Valentina Cadirola contaba acá).
+LQ_EXCLUDED_SCHEDULERS = _AE_SCHEDULERS + VINTTI_AI_PEOPLE
 
 
 def lead_quality(cur, date_from: date | None, date_to: date | None, team: str | None = None) -> dict:
@@ -290,7 +299,8 @@ def people_order(cur) -> list[str]:
     """Las personas con algún SQL o alguna intro call, en orden de aparición (su primera).
     El front asigna los colores con esta lista en TODOS los paneles: así Abril tiene el
     mismo color en cada gráfico, y alguien nuevo se agrega al final sin correr a nadie.
-    Sin los que no salen en ningún panel (LQ_EXCLUDED_SCHEDULERS) para que alcance la paleta."""
+    Sin los AEs para que alcance la paleta. Mia y Valentina Cadirola ya no salen en ningún panel
+    pero conservan su lugar: sacarlas le correría el color a las demás."""
     cur.execute(
         """
         WITH firsts AS (
@@ -314,9 +324,8 @@ def people_order(cur) -> list[str]:
          GROUP BY 1
          ORDER BY BOOL_OR(email = ANY(%s)), MIN(at), 1
         """,
-        # Quien sólo sale en Lead Quality (excluido de SQLs/Intro, p. ej. Valentina Cadirola)
-        # va al final: así sumarla no le corre el color a nadie.
-        (list(LQ_EXCLUDED_SCHEDULERS), list(EXCLUDED_SCHEDULERS)),
+        # Valentina Cadirola va al final, donde siempre estuvo (mismo motivo).
+        (list(_AE_SCHEDULERS), ["valentinacadirola@vintti.com"]),
     )
     order = [r["email"] for r in cur.fetchall()]
     # Owners de empresas Not ICP que no agendaron nada: al final, así no corren a nadie.
@@ -339,7 +348,8 @@ def not_icp_reason(cur, date_from: date | None = None, date_to: date | None = No
     """Not ICP Reason (grupo «Rendimiento de Islas», 2026-11-10): empresas por motivo,
     desglosadas por Prospecting Owner. Igual que el reporte de HubSpot: todas, sin fecha
     (`date_from` / `date_to` se ignoran), con el motivo en alguno de los 6 de la lista.
-    Las que no tienen owner van con `owner` NULL («Sin owner» en el front)."""
+    Las que no tienen owner van con `owner` NULL («Sin owner» en el front).
+    Sin las de Mia ni Valentina Cadirola (VINTTI_AI_PEOPLE, 2026-12-22)."""
     cur.execute(
         f"""
         SELECT c.id AS company_id, c.name, c.domain, c.not_icp_reason AS reason,
@@ -350,9 +360,10 @@ def not_icp_reason(cur, date_from: date | None = None, date_to: date | None = No
                     ELSE {_person_name_sql("LOWER(c.prospecting_owner_email)")} END AS owner_name
           FROM prospect_companies c
          WHERE NOT c.is_dummy AND c.not_icp_reason = ANY(%s)
+           AND LOWER(TRIM(COALESCE(c.prospecting_owner_email, ''))) <> ALL(%s)
          ORDER BY c.name
         """,
-        (list(NOT_ICP_REASONS),),
+        (list(NOT_ICP_REASONS), list(VINTTI_AI_PEOPLE)),
     )
     return {
         "rows": [dict(r) for r in cur.fetchall()],
@@ -1001,6 +1012,9 @@ def metric_gaps(cur, email: str | None = None, with_deals: bool = True) -> dict:
         # en la ficha del negocio el aviso sale siempre (deal_gaps).
         for r in _unassociated_deals(cur):
             if r["stage_key"] == "closed_lost" or _day(r["created_at"]) < GAPS_SINCE.isoformat():
+                continue
+            # Lo de Mia / Valentina tampoco va en la bandeja (sí en la ficha del negocio).
+            if r["scheduled_by"] in VINTTI_AI_PEOPLE:
                 continue
             g = _association_gap(r)
             rows.append({"kind": "deal", "metric": "association", "metric_label": g["metric_label"],

@@ -102,7 +102,8 @@ siempre después del commit, en un hilo y sin levantar nunca. En `dry_run` no sa
 `backend/utils/weekly_sales_scores_slack.py` reemplaza el mensaje «📊 WEEKLY SALES SCORES — W46 |
 9 de noviembre» que se armaba a mano. **Sin IA**: los números salen de
 `prospecting.panels.sqls_by_bdr`, el mismo panel «SQLs by BDR» de Prospecting (no contar SQLs con
-otra query: si no cuadran con el panel, se rompió uno de los dos).
+otra query: si no cuadran con el panel, se rompió uno de los dos). Por eso tampoco cuenta lo de Mia ni
+Valentina Cadirola (desde el 2026-12-22, ver `prospecting.md` → Paneles).
 
 - **Weekly Recap** = semana anterior lun-dom (empresa — @Scheduled By). **Monthly Recap** = del
   día 1 del mes del domingo anterior hasta ese domingo: Top Bookers (1º 🥇, 2º 🥈, 3º+ 🥉; empates
