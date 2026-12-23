@@ -268,7 +268,8 @@ Código en `backend/prospecting/` (`constants.py`, `store.py`, `workflows.py`) +
   marca no pasaba nunca. Ahora una corrida que quedó `partial`/`running` sigue desde la marca exacta
   (`hubspot_companies._start_from()`, también contactos). Y un contacto cuyo mail ya es de otro contacto del
   Hub (atado a otro id de HubSpot: fusionado o recreado allá) se saltea con aviso en vez de ser error: con
-  errores la marca se congela. Además se sumaron a `contact_fields.py` las opciones de HubSpot que faltaban
+  errores la marca se congela. Un mail que ya es de otro contacto (dummies incluidas) o al que cambia uno existente se
+  saltea, no es error (2026-12-23, justo@vintti.com la tuvo trabada dos días). Además se sumaron a `contact_fields.py` las opciones de HubSpot que faltaban
   (Lead Life «PQL (BDRs)», «MQL (Event)», «MQL (MKT) - LM», eventos, Model…) y Marketing contact status se
   traduce a la etiqueta. Lo perdido antes lo completa `scripts/backfill_contacts_from_raw.py` (en seco por
   defecto; re-mapea `raw_payload`, sólo rellena vacíos, blinda workflows). Para ponerse al día con empresas:

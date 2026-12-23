@@ -268,7 +268,8 @@ def find_existing(cur, items: list[dict]) -> None:
     by_email = {}
     if emails:
         cur.execute(
-            "SELECT * FROM prospect_contacts WHERE LOWER(email) = ANY(%s) AND NOT is_dummy ORDER BY id",
+            # El real primero. Las dummies también cuentan: el mail es único en todo el Hub (2026-12-23).
+            "SELECT * FROM prospect_contacts WHERE LOWER(email) = ANY(%s) ORDER BY is_dummy, id",
             (emails,),
         )
         for r in cur.fetchall():
@@ -282,9 +283,11 @@ def find_existing(cur, items: list[dict]) -> None:
         ex = by_id.get(it["hs_id"])
         if ex is None and it.get("email"):
             ex = by_email.get(it["email"].lower())
-            if ex is not None and ex.get("hubspot_contact_id") and ex["hubspot_contact_id"] != it["hs_id"]:
+            if ex is not None and (ex["is_dummy"] or (
+                    ex.get("hubspot_contact_id") and ex["hubspot_contact_id"] != it["hs_id"])):
                 # Ese mail ya es otro contacto de HubSpot (casi siempre uno fusionado o
-                # borrado y vuelto a crear allá): no se puede crear otro con el mismo mail.
+                # borrado y vuelto a crear allá), o es una dummy del Hub: no se puede crear otro con
+                # el mismo mail, y uno real nunca se ata a una dummy.
                 it["email_taken_by"] = ex["id"]
                 ex = None
         it["existing"] = ex
@@ -363,7 +366,7 @@ def import_batch(cur, items: list[dict], apply: bool, stats: Counter, sample: li
     resolve_companies(cur, items)
     find_existing(cur, items)
     items = drop_deleted(cur, items, stats)
-    new = [it for it in items if it["existing"] is None]
+    new = [it for it in items if it["existing"] is None and not it.get("email_taken_by")]
     fills = [it for it in items if it["existing"] is not None]
     stats["nuevos_con_empresa"] += sum(1 for it in new if it["company_id"] is not None)
     stats["nuevos_sin_empresa"] += sum(1 for it in new if it["company_id"] is None)
@@ -527,6 +530,14 @@ def _sync_one(cur, it: dict, dry_run: bool) -> tuple[str, dict | None, list]:
         # una sola empresa): se le asigna. Uno que ya tiene empresa no se mueve.
         store.set_contact_company(cur, ex["id"], it["company_id"], None, source=SYNC_SOURCE)
         changes.append({"field": "company", "old": None, "new": it["company_id"]})
+    if patch.get("email"):
+        # Le cambiaron el mail en HubSpot por uno que en el Hub ya es de otro: queda el que tenía y
+        # entra el resto. Como error congelaba la marca del sync.
+        try:
+            store._check_duplicate_email(cur, patch["email"], ex["id"])
+        except store.DuplicateEmail:
+            patch.pop("email")
+            it["email_conflict"] = True
     if patch:
         upd = store.update_contact(cur, ex["id"], patch, None, source=SYNC_SOURCE)
         changes += upd.pop("_changes", [])
@@ -652,7 +663,7 @@ def _sync_page(cur, items: list[dict], dry_run: bool, stats: Counter, sample: li
             if len(sample) < 25:
                 sample.append({"email": it["email"], "accion": "salteado",
                                "motivo": f"el mail ya es del contacto {it['email_taken_by']} del Hub, "
-                                         f"atado a otro id de HubSpot"})
+                                         f"atado a otro id de HubSpot o de prueba (dummy)"})
             continue
         cur.execute("SAVEPOINT hs_contact")
         try:
@@ -670,6 +681,8 @@ def _sync_page(cur, items: list[dict], dry_run: bool, stats: Counter, sample: li
             stats["errores"] += 1
             continue
         stats[{"created": "creados", "updated": "actualizados", "same": "sin_cambios"}[kind]] += 1
+        if it.get("email_conflict"):
+            stats["mail nuevo de HubSpot ya es de otro contacto (queda el anterior)"] += 1
         if kind == "created" and it["company_id"] is None:
             stats["creados_sin_empresa"] += 1
         if kind in ("created", "updated") and len(sample) < 25:

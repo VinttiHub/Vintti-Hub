@@ -1786,6 +1786,10 @@ def company_contacts(cur, company_id: int) -> list[dict]:
     return [_flatten_contact(r) for r in cur.fetchall()]
 
 
+class DuplicateEmail(ValueError):
+    """Ese mail ya es de otro contacto del Hub (dummies incluidos)."""
+
+
 def _check_duplicate_email(cur, email: str | None, exclude_id: int | None = None) -> None:
     if not email:
         return
@@ -1800,7 +1804,7 @@ def _check_duplicate_email(cur, email: str | None, exclude_id: int | None = None
     )
     dup = cur.fetchone()
     if dup:
-        raise ValueError(f"Ya existe un contacto con el mail {email} (en {dup['company']}).")
+        raise DuplicateEmail(f"Ya existe un contacto con el mail {email} (en {dup['company']}).")
 
 
 def _split_contact_data(data: dict, strict: bool = True) -> tuple[dict, dict]:
