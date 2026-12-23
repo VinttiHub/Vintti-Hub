@@ -101,6 +101,16 @@ Contexto que conviene tener a mano: de las **348 positions** que hay en Apriora 
 **2 de 6** preguntas obligatorias. El template las arregla sólo si la recruiter lo elige al crear
 la job, o si se lo pone como default de la company — y eso se hace en Apriora, no acá.
 
+## CV checklist de la pestaña Resume (2026-12-23)
+
+- Seis ítems por **candidato** (no por vacante) en `candidate_cv_checklist`. Es un recordatorio:
+  avisa al mandar a Sales Review (individual y por batch), no frena.
+- **«Request changes» lo vuelve a 0/6**: `decide_cv_review()` llama a `reset_cv_checklist()` después
+  del commit y antes del mail; si falla, la decisión queda igual. Aprobar, rechazar y reabrir no lo tocan.
+- `candidate-details.js` lo recarga al abrir la ventana de envío (`window.cvChecklistReload`), por las
+  pestañas que quedaron abiertas de antes del reinicio.
+- No confundir con `cv_review_checklist`, que son los defectos que marca el reviewer.
+
 ## JD Review: el CV Review, pero para la Job Description
 
 > Pendiente de confirmar por la owner (al 2026-09-25): la lista `CHECKLIST_ITEMS` de

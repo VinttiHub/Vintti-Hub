@@ -3913,6 +3913,35 @@ def ensure_cv_checklist_table(cursor):
     _CV_CHECKLIST_READY = True
 
 
+def reset_cv_checklist(candidate_id):
+    """Vuelve el checklist a 0/6. La llama decide_cv_review() al pedir cambios: el CV se va a
+    corregir y hay que repasarlo entero otra vez.
+
+    Nunca levanta: es un efecto secundario de una decisión que ya se guardó.
+    """
+    conn = cursor = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor()
+        ensure_cv_checklist_table(cursor)
+        cursor.execute(
+            "DELETE FROM candidate_cv_checklist WHERE candidate_id = %s", (candidate_id,)
+        )
+        conn.commit()
+    except Exception:
+        logging.exception("cv_checklist reset failed for candidate %s", candidate_id)
+        if conn is not None:
+            try:
+                conn.rollback()
+            except Exception:
+                pass
+    finally:
+        if cursor is not None:
+            cursor.close()
+        if conn is not None:
+            conn.close()
+
+
 def _cv_checklist_items(raw):
     raw = raw if isinstance(raw, dict) else {}
     return {k: raw.get(k) is True for k in CV_CHECKLIST_KEYS}

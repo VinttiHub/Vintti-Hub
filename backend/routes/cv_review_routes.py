@@ -36,6 +36,7 @@ from psycopg2.extras import Json, RealDictCursor
 
 from cv_review_store import ensure_cv_review_tables
 from db import get_connection
+from routes.candidates_routes import reset_cv_checklist
 # Reusamos el gate de dashboards en vez de duplicar su caché de usuarios activos. Es el
 # mismo chequeo débil de X-User-Email que usa el resto de la app — spoofable, pero corta
 # el acceso anónimo y el de cuentas desactivadas.
@@ -1995,6 +1996,12 @@ def decide_cv_review(review_id):
     finally:
         cur.close()
         conn.close()
+
+    if decision == "changes_requested":
+        # El CV checklist de la pestaña Resume (otro que el de arriba, que es del reviewer)
+        # vuelve a 0/6 para que la recruiter lo repase al corregir. Antes del mail, así ya
+        # está reiniciado cuando ella entra.
+        reset_cv_checklist(row["candidate_id"])
 
     email_sent = _notify_decided(review_id)
     return jsonify({

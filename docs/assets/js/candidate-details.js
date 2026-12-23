@@ -4795,7 +4795,9 @@ function wireVideoLinkDedupe() {
 
   if (!cid) return;
 
-  fetch(`${API}/candidates/${cid}/cv_checklist`)
+  // También la llama wireCvReview() al abrir la ventana de envío: el checklist vuelve a
+  // 0/6 cuando Sales pide cambios, y una pestaña abierta de antes tendría los tildes viejos.
+  const load = () => fetch(`${API}/candidates/${cid}/cv_checklist`)
     .then(r => r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`)))
     .then(data => {
       inputs.forEach(i => { i.checked = data.items?.[i.dataset.key] === true; });
@@ -4803,6 +4805,8 @@ function wireVideoLinkDedupe() {
       paint(data);
     })
     .catch(e => console.warn('Could not load the CV checklist', e));
+  window.cvChecklistReload = load;
+  load();
 
   inputs.forEach(input => {
     input.addEventListener('change', async () => {
@@ -6418,6 +6422,7 @@ function _replaceDateText(node){
     if (errEl) errEl.textContent = '';
     popup.classList.remove('hidden');
     checkLinkedin();
+    window.cvChecklistReload?.();
     Promise.all([populateOpportunities(), loadReviews()]).then(() => {
       if (preselectOppId) sel.value = String(preselectOppId);
       paintHistory();
