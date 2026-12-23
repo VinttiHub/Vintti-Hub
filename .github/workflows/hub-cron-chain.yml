@@ -19,6 +19,8 @@ name: Hub cron chain
 #                                             en ese orden: un negocio espera a sus contactos
 #   cada hora    prospecting-workflows        POST /prospecting/workflows/tick (va al final:
 #                                             ve lo que acaban de traer los syncs)
+#                empresas repetidas           POST /prospecting/companies/duplicates/auto (después
+#                                             del tick: fusiona las que acaban de pasar a Recycled)
 #                stale-opps-slack, second-interview-references, profile-completion-reminder
 #                weekly-sales-scores-slack    sólo lunes a miércoles (UTC), como su cron viejo
 #
@@ -161,6 +163,12 @@ jobs:
             [ "$CODE" = "200" ] || err "Prospecting workflows tick: HTTP $CODE"
           }
 
+          t_dups() {  # empresa repetida que pasó a Recycled → se fusiona con la otra (409 = otra corrida)
+            post "Prospecting repetidas en Recycled" dups.json --max-time 280 "${auth[@]}" "${json[@]}" \
+              "$API/prospecting/companies/duplicates/auto"
+            if [ "$CODE" != "200" ] && [ "$CODE" != "409" ]; then err "Prospecting repetidas: HTTP $CODE"; fi
+          }
+
           t_reminder() {  # <nombre> <ruta con query>
             post "$1" "rem.json" --max-time 280 "${auth[@]}" "$API$2"
             [ "$CODE" = "200" ] || err "$1: HTTP $CODE"
@@ -175,6 +183,7 @@ jobs:
             due opp_sync  1800 && t_opp_sync
             due push      1800 && t_push
             due tick      3600 && t_tick
+            due dups      3600 && t_dups
             due stale     3600 && t_reminder "Stale opps Slack"          "/reminders/stale_opps_slack/due?dry="
             due refs      3600 && t_reminder "Second Interview references" "/reminders/second_interview_refs/due?dry="
             due profile   3600 && t_reminder "Profile completion"        "/reminders/profile_completion/due?dry="

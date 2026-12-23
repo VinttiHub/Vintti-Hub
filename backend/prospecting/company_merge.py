@@ -17,6 +17,7 @@ import re
 import time
 import unicodedata
 import zlib
+from datetime import datetime, timedelta, timezone
 
 from psycopg2.extras import Json
 
@@ -322,6 +323,31 @@ def _lock(cur, ids: list[int]) -> dict:
     return _load(cur, list(ids))
 
 
+_SECOND_LEVEL = {"co", "com", "org", "net", "gov", "ac", "edu"}
+
+
+def linkedin_fits(url, domain) -> bool:
+    """¿La página es la de la empresa del sitio? majortom.com ~ `itsmajortom`, no `6s-marketing`."""
+    key = store.normalize_linkedin_company(url)
+    labels = str(domain or "").split(".")
+    if not key or len(labels) < 2 or is_shared(domain):
+        return False
+    labels = labels[:-2] if len(labels) > 2 and labels[-2] in _SECOND_LEVEL else labels[:-1]
+    slug, site = (re.sub(r"[^a-z0-9]", "", x) for x in (key.split("/", 1)[1], labels[-1]))
+    if slug.isdigit():
+        return False
+    return slug == site or (min(len(slug), len(site)) >= 4 and (site in slug or slug in site))
+
+
+def best_linkedin(keep: dict, drops: list[dict]):
+    """El LinkedIn de una de las que se van, si es el de la empresa y el de la que queda no
+    (decisión de la owner, 2026-12-23). None = queda el que está."""
+    dom = keep.get("domain") or next((d["domain"] for d in drops if d.get("domain")), None)
+    if linkedin_fits(keep.get("linkedin_url"), dom):
+        return None
+    return next((d["linkedin_url"] for d in drops if linkedin_fits(d.get("linkedin_url"), dom)), None)
+
+
 def _merge(cur, keep_id: int, drop_ids: list[int], actor: str | None) -> dict:
     locked = _lock(cur, [keep_id] + drop_ids)
     if len(locked) != len(drop_ids) + 1:
@@ -343,6 +369,10 @@ def _merge(cur, keep_id: int, drop_ids: list[int], actor: str | None) -> dict:
         v = next((d.get(k) for d in drops if not store._merge_empty(d.get(k))), None)
         if v is not None:
             patch[k] = v
+
+    li = best_linkedin(keep, drops)
+    if li:
+        patch["linkedin_url"] = li
 
     # 2. Contactos (uno solo primario), negocios, bandeja e historial.
     cur.execute("SELECT 1 FROM prospect_contacts WHERE company_id = %s AND is_primary LIMIT 1", (keep_id,))
@@ -428,38 +458,122 @@ def _dumps(o) -> str:
     return json.dumps(o, default=str, ensure_ascii=False)
 
 
-def merge_auto(cur, groups: list, actor: str | None) -> dict:
-    """Una tanda de la limpieza masiva: `groups` = listas de ids que la página mostró como `auto`.
-    Cada grupo se vuelve a mirar con las filas tomadas: si dejó de ser `auto` (alguien la activó,
-    se descartó, entró otra igual) se saltea. No recalcula la lista entera, que tarda."""
+def _merge_many(cur, jobs: list, ids: list[int], pick, actor: str | None) -> dict:
+    """Una tanda sin nadie mirando: `pick(job)` toma las filas, vuelve a mirar y devuelve
+    (queda, [se van]) o None si ya no corresponde. Un job roto no frena la tanda."""
     from prospecting import engine
 
-    groups = [sorted({int(i) for i in g}) for g in groups or [] if len(set(g)) > 1]
-    ids = [i for g in groups for i in g]
     done, dropped, skipped, errors = [], 0, 0, []
-    if ids:
+    if jobs:
         now = engine.utcnow()
         before = engine.filter_snapshot(cur, ids, [], now)
         with engine.silenced():
-            for g in groups:
+            for job in jobs:
                 cur.execute("SAVEPOINT co_merge")
                 try:
-                    rows = list(_lock(cur, g).values())
-                    if _still_auto(cur, g, rows):
-                        keep = max(rows, key=_score)["id"]
-                        res = _merge(cur, keep, [r["id"] for r in rows if r["id"] != keep], actor)
-                        done.append(keep)
+                    todo = pick(job)
+                    if todo:
+                        res = _merge(cur, todo[0], todo[1], actor)
+                        done.append(res)
                         dropped += len(res["dropped"])
                     else:
                         skipped += 1
                     cur.execute("RELEASE SAVEPOINT co_merge")
-                except Exception as exc:  # noqa: BLE001 — un grupo roto no frena la tanda
+                except Exception as exc:  # noqa: BLE001
                     cur.execute("ROLLBACK TO SAVEPOINT co_merge")
-                    logging.exception("company_merge: no se pudo fusionar %s", g)
-                    errors.append({"ids": g, "error": str(exc)[:300]})
+                    logging.exception("company_merge: no se pudo fusionar %s", job)
+                    errors.append({"ids": job, "error": str(exc)[:300]})
         if done:
-            engine.absorb_new_matches(cur, before, done, [], now)
-    return {"merged": len(done), "dropped": dropped, "skipped": skipped, "errors": errors}
+            gone = {i for r in done for i in r["dropped"]}
+            engine.absorb_new_matches(cur, before, sorted({r["kept"] for r in done} - gone), [], now)
+    return {"merged": len(done), "dropped": dropped, "skipped": skipped, "errors": errors, "done": done}
+
+
+def merge_auto(cur, groups: list, actor: str | None) -> dict:
+    """Una tanda de la limpieza masiva: `groups` = listas de ids que la página mostró como `auto`.
+    Cada grupo se vuelve a mirar con las filas tomadas: si dejó de ser `auto` (alguien la activó,
+    se descartó, entró otra igual) se saltea. No recalcula la lista entera, que tarda."""
+    groups = [sorted({int(i) for i in g}) for g in groups or [] if len(set(g)) > 1]
+
+    def pick(g):
+        rows = list(_lock(cur, g).values())
+        if not _still_auto(cur, g, rows):
+            return None
+        keep = max(rows, key=_score)["id"]
+        return keep, [r["id"] for r in rows if r["id"] != keep]
+
+    res = _merge_many(cur, groups, [i for g in groups for i in g], pick, actor)
+    res.pop("done")
+    return res
+
+
+# --------------------------------------------------------------------------- #
+# Al pasar a Recycled, la repetida se fusiona sola (pedido de la owner, 2026-12-23)
+# --------------------------------------------------------------------------- #
+AUTO_SINCE = datetime(2026, 12, 24, 3, tzinfo=timezone.utc)  # 00:00 AR; lo anterior queda en el botón
+AUTO_WINDOW = timedelta(days=7)  # cubre atrasos del cron
+AUTO_ACTOR = "auto-recycled"
+AUTO_LOCK_KEY = 72027
+
+
+def merge_recycled(cur, *, dry: bool = False, limit: int = 100, time_budget: float = 150.0) -> dict:
+    """Las que pasaron a Recycled (workflow, a mano, masiva), siguen ahí y tienen otra igual según
+    `door_match` (acá alcanza el mismo sitio): se va la reciclada y queda la activa; si todas están
+    en Recycled, la mejor. Dos activas nunca se fusionan entre sí."""
+    if not dry:
+        cur.execute("SELECT pg_try_advisory_xact_lock(%s) AS got", (AUTO_LOCK_KEY,))
+        if not cur.fetchone()["got"]:
+            return {"status": "busy"}
+    t0 = time.time()
+    since = max(AUTO_SINCE, datetime.now(timezone.utc) - AUTO_WINDOW)
+    cur.execute(
+        """
+        SELECT id, name, domain, linkedin_url FROM prospect_companies
+         WHERE prospecting_status = %s AND NOT is_dummy
+           AND id IN (SELECT company_id FROM prospect_company_events
+                       WHERE field = 'prospecting_status' AND new_value = %s AND merged_from IS NULL AND at >= %s)
+         ORDER BY id
+        """,
+        (STATUS_RECYCLED, STATUS_RECYCLED, since),
+    )
+    cands = [dict(r) for r in cur.fetchall()]
+    finder = Finder(cur, cands, lock=False)
+    twins = {c["id"]: [r["id"] for r in finder.find_all(c) if r["id"] != c["id"]] for c in cands}
+    twins = {k: v for k, v in twins.items() if v}
+    if twins:
+        cur.execute("SELECT a_id, b_id FROM prospect_company_not_dup WHERE a_id = ANY(%s) OR b_id = ANY(%s)",
+                    (list(twins), list(twins)))
+        apart = {frozenset((r["a_id"], r["b_id"])) for r in cur.fetchall()}
+        twins = {k: [i for i in v if frozenset((k, i)) not in apart] for k, v in twins.items()}
+    jobs = [[k] + v for k, v in twins.items() if v]
+    out = {"status": "ok", "dry": dry, "recycled": len(cands), "with_twin": len(jobs)}
+
+    def pick(job, load=_lock):
+        if time.time() - t0 > time_budget:
+            return None
+        rows = load(cur, job)
+        me = rows.get(job[0])
+        if me is None or me["is_dummy"] or is_active(me):
+            return None  # ya se fusionó, o la reactivaron
+        others = [r for i, r in rows.items() if i != me["id"] and not r["is_dummy"] and door_match(me, r)]
+        if not others:
+            return None
+        keep = max(others + [me], key=_score)
+        # Si la mejor es ella es porque todas están en Recycled: se van las otras.
+        return keep["id"], [r["id"] for r in others] if keep is me else [me["id"]]
+
+    if dry:
+        names = _load(cur, sorted({i for j in jobs[:limit] for i in j})) if jobs else {}
+        plan, gone = [], set()
+        for job in jobs[:limit]:
+            todo = pick([i for i in job if i not in gone], _load) if job[0] not in gone else None
+            if todo:
+                gone.update(todo[1])
+                plan.append({"keep": _card(names[todo[0]]), "drop": [_card(names[i]) for i in todo[1]]})
+        return {**out, "plan": plan}
+    batch = jobs[:limit]
+    return {**out, **_merge_many(cur, batch, sorted({i for j in batch for i in j}), pick, AUTO_ACTOR),
+            "left": len(jobs) - len(batch), "seconds": round(time.time() - t0, 1)}
 
 
 def _still_auto(cur, ids: list[int], rows: list[dict]) -> bool:
@@ -605,14 +719,22 @@ class Finder:
             out.append(("n", norm_name(c.get("name"))))
         return out
 
-    def find(self, data: dict) -> tuple:
-        d = _keys_of(data)
+    def _hits(self, d: dict) -> dict:
         hits: dict = {}
         for k in self._index(d):
             for r in self._by.get(k, []):
                 why = door_match(d, r)
                 if why and id(r) not in hits:
                     hits[id(r)] = (r, why)
+        return hits
+
+    def find_all(self, data: dict) -> list:
+        """Todas las que coinciden (también ella misma, si ya está)."""
+        return [r for r, _why in self._hits(_keys_of(data)).values()]
+
+    def find(self, data: dict) -> tuple:
+        d = _keys_of(data)
+        hits = self._hits(d)
         if hits:
             # Primero por sitio, que es lo más firme; después la activa; después la más vieja.
             return min(hits.values(), key=lambda h: (h[1] != "site", not is_active(h[0]), h[0]["id"] or 0))

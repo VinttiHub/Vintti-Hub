@@ -986,6 +986,19 @@ def companies_duplicates_clean():
     return jsonify(_json_safe(res))
 
 
+@bp.post("/companies/duplicates/auto")
+def companies_duplicates_auto():
+    """Cron, después de los workflows: la repetida que pasó a Recycled se fusiona con la otra.
+    X-Audit-Token o admin; `?dry=1` = qué haría, sin escribir. Ver company_merge.merge_recycled."""
+    if not _token_ok("DASHBOARD_AUDIT_TOKEN", "X-Audit-Token") and not _is_admin(_current_email()):
+        return jsonify({"error": "forbidden"}), 403
+    with _Db() as cur:
+        res = company_merge.merge_recycled(cur, dry=request.args.get("dry") in ("1", "true"))
+    if res.get("merged"):
+        company_merge.forget_count()
+    return jsonify(_json_safe(res)), 409 if res["status"] == "busy" else 200
+
+
 @bp.post("/companies/duplicates/dismiss")
 def companies_duplicates_dismiss():
     body = request.get_json(silent=True) or {}

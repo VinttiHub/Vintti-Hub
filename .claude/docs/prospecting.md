@@ -194,7 +194,15 @@ Código en `backend/prospecting/` (`constants.py`, `store.py`, `workflows.py`) +
   persona), *Se limpian solas* (1 activa + Recycled → queda la activa; todas Recycled → la mejor), *A revisar*
   (sólo comparten dominio o LinkedIn; nunca en la limpieza; se pide aparte porque lee toda la tabla).
   Rutas `/companies/duplicates` (`?count=1`, `?review=1`), `…/merge`, `…/clean` (`{groups}`, hasta 25: revalida
-  cada grupo con las filas tomadas), `…/dismiss` (`prospect_company_not_dup`). Sin cron, a propósito.
+  cada grupo con las filas tomadas), `…/dismiss` (`prospect_company_not_dup`). El botón no tiene cron.
+- **Al pasar a Recycled se fusiona sola (2026-12-23, pedido de la owner)**: `merge_recycled()`, cada hora después del
+  tick (`t_dups` en `hub-cron-chain.yml` → `POST /prospecting/companies/duplicates/auto`, `?dry=1`). Mira las que
+  pasaron a Recycled por cualquier vía en los últimos 7 días (y desde `AUTO_SINCE`, 24-dic: lo anterior queda en el
+  botón) y siguen ahí. Usa `door_match`: **alcanza el mismo sitio** aunque cambien nombre y LinkedIn (6S Marketing /
+  Major Tom). Queda la activa; si todas están en Recycled, la mejor. Nunca fusiona dos activas, ni pares de
+  «No son duplicadas», ni dummies. Actor `auto-recycled` en la actividad.
+- **LinkedIn al fusionar** (`best_linkedin`, en toda fusión): si el de la que queda no se parece a su sitio y el de la
+  que se va sí (`majortom.com` ~ `itsmajortom`), pasa ése. El nombre no cambia.
 - **Fusión** (`merge_companies` / `merge_auto`): no dispara workflows (`engine.silenced` + `absorb_new_matches`).
   Pasan contactos, negocios, bandeja e historial; sólo se completa lo vacío y **nunca** status, owner, start date,
   semana, Not ICP ni Lead Source. Las inscripciones de la EMPRESA que se va **no** pasan (un «60 días → Recycled»
