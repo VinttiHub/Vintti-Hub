@@ -217,6 +217,9 @@ Toda la lógica vive en `backend/utils/second_interview_refs.py`.
 - **Se repite cada 24 h hasta que la recruiter marca "References filled"** en la Overview de
   `candidate-details.html` (`candidates.references_filled`, por candidato). También se corta
   si el candidato sale de la columna (`left_stage`). Si vuelve a entrar, la fila se reabre.
+- **Popup en el Pipeline (2026-12-23)**: a quien mueve la tarjeta le sale `#referencesNeededPopup`
+  (`pipeline.js`), según el `references_reminder` que devuelve el `PATCH …/stage`. No sale si ya
+  está "References filled" ni al reordenar en la misma columna.
 - **`references_filled` NO es `check_hr_lead`.** Ese ("All set: resignation letter &
   references") corta el recordatorio de Signed, que pide además la carta de renuncia.
   Reusarlo lo apagaba de antemano (decisión de la owner, 2026-09-29).

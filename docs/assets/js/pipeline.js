@@ -617,6 +617,39 @@ function wireCandidateAssociationPopup() {
   });
 }
 
+// === Second Interview: popup de referencias pendientes ===
+// `reminder` es `references_reminder` de PATCH .../stage: null si no entró recién a la
+// columna. Si falló el mail (send_failed / error) las referencias igual faltan.
+function referencesStillNeeded(reminder) {
+  return !!reminder && !['references_filled', 'left_stage', 'not_found'].includes(reminder.reason);
+}
+
+let referencesNeededCandidateId = null;
+
+function openReferencesNeededPopup(candidateId, candidateName) {
+  const popup = document.getElementById('referencesNeededPopup');
+  if (!popup) return;
+  referencesNeededCandidateId = candidateId;
+  document.getElementById('referencesNeededName').textContent = candidateName.trim() || 'the candidate';
+  popup.classList.remove('hidden');
+  document.getElementById('referencesNeededOpenBtn')?.focus();
+}
+
+function wireReferencesNeededPopup() {
+  const popup = document.getElementById('referencesNeededPopup');
+  if (!popup) return;
+  const close = () => popup.classList.add('hidden');
+  document.getElementById('closeReferencesNeededPopup')?.addEventListener('click', close);
+  document.getElementById('referencesNeededLaterBtn')?.addEventListener('click', close);
+  document.getElementById('referencesNeededOpenBtn')?.addEventListener('click', () => {
+    window.open(`candidate-details.html?id=${encodeURIComponent(referencesNeededCandidateId)}`, '_blank', 'noopener');
+    close();
+  });
+  popup.addEventListener('click', (evt) => { if (evt.target === popup) close(); });
+  document.addEventListener('keydown', (evt) => { if (evt.key === 'Escape') close(); });
+}
+document.addEventListener('DOMContentLoaded', wireReferencesNeededPopup);
+
 function showCandidateAssociationDetails(candidateId, candidateName, preloadedAssociations = null) {
   const currentOppId = getCurrentOpportunityIdValue();
   const dataPromise = preloadedAssociations
@@ -888,11 +921,16 @@ document.addEventListener("DOMContentLoaded", () => {
               body: JSON.stringify({ stage_pipeline: mappedStage })
             })
 
-            .then(response => {
+            .then(async response => {
               if (!response.ok) {
                 throw new Error('Error updating candidate stage');
               }
               console.log('✅ Candidate stage updated successfully');
+              const result = await response.json().catch(() => null);
+              if (mappedStage === 'Segunda entrevista' && referencesStillNeeded(result?.references_reminder)) {
+                const name = draggedCardElement.querySelector('.candidate-name')?.textContent || '';
+                openReferencesNeededPopup(candidateId, name);
+              }
               setTimeout(() => {
                 loadPipelineCandidates();
               }, 200);

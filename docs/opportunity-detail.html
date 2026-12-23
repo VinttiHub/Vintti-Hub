@@ -25,7 +25,7 @@
   </style>
 
   <!-- ===== Styles ===== -->
-  <link rel="stylesheet" href="./assets/css/opportunity-detail.css?v=20261223-two-jobs-flag" />
+  <link rel="stylesheet" href="./assets/css/opportunity-detail.css?v=20261223-refs-popup" />
   <link rel="stylesheet" href="./assets/css/jd-review.css?v=20260925-7" />
   <link rel="stylesheet" href="./assets/css/opportunity-metrics.css?v=20260811-5" />
   <link rel="stylesheet" href="./assets/css/rich-comments.css" />
@@ -783,6 +783,34 @@
     </div>
   </div>
 
+  <!-- Popup: faltan las referencias. Lo abre pipeline.js al entrar a Second Interview. -->
+  <div id="referencesNeededPopup" class="popup hidden" role="dialog" aria-modal="true" aria-labelledby="referencesNeededTitle">
+    <div class="refs-pop">
+      <div class="refs-pop-hero">
+        <button type="button" class="refs-pop-x" id="closeReferencesNeededPopup" aria-label="Close">&times;</button>
+        <span class="refs-pop-emoji" aria-hidden="true">🎉</span>
+        <span class="refs-pop-chip">Second Interview</span>
+        <h2 id="referencesNeededTitle">Time to ask <span id="referencesNeededName"></span> for references!</h2>
+      </div>
+      <div class="refs-pop-body">
+        <p class="refs-pop-lead">
+          We need <mark>2 professional references</mark>: people the candidate has worked with
+          who can tell us about their work.
+        </p>
+        <ol class="refs-pop-steps">
+          <li><span>Open the candidate and go to <b>References</b>, in the Overview.</span></li>
+          <li><span>Send the candidate the <b>references form</b> so they can fill it in.</span></li>
+          <li><span>When both are in, tick <b>References filled</b>.</span></li>
+        </ol>
+        <p class="refs-pop-note">⏰ We'll remind you every 24 hours (Mon–Fri) until you tick it.</p>
+        <div class="refs-pop-actions">
+          <button type="button" id="referencesNeededLaterBtn" class="refs-pop-later">Later</button>
+          <button type="button" id="referencesNeededOpenBtn" class="refs-pop-go">Open candidate →</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- Popup: add candidate to batch -->
   <div id="batchCandidatePopup" class="popup hidden">
     <div class="popup-content">
@@ -1155,7 +1183,7 @@
   <!-- Your app bundles -->
   <script src="./assets/js/rich-comment-box.js" defer></script>
   <script src="./assets/js/apriora-notifier.js?v=20260916-qcheck" defer></script>
-  <script src="./assets/js/pipeline.js?v=20261223-two-jobs-flag" defer></script>
+  <script src="./assets/js/pipeline.js?v=20261223-refs-popup2" defer></script>
   <script src="./assets/js/opportunity-detail.js?v=20261214-batch-trash-perm2" defer></script>
   <script src="./assets/js/jd-review-opp.js?v=20260925-1" defer></script>
   <script src="./assets/js/opportunity-metrics.js?v=20260811-5" defer></script>
