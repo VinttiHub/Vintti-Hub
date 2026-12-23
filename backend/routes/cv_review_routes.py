@@ -1638,6 +1638,36 @@ def list_candidate_cv_reviews(candidate_id):
 
 # --- cola del sales lead ---------------------------------------------------
 
+# Pestañas de la cola de CV Review. "other" agrupa lo decidido que no es aprobado.
+_QUEUE_STATUSES = ("pending", "approved", "rejected", "changes_requested", "cancelled")
+_OTHER_STATUSES = ("rejected", "changes_requested", "cancelled")
+
+# Un review 'pending' cuyo candidato YA AVANZÓ en la vacante por otro lado (la sales lead lo
+# movió desde la opp sin tocar Approve): con el cliente o en segunda entrevista, con un
+# resultado en el batch, contratado, o la opp ya cerrada. Caso real: opp 647, tres CVs
+# "Waiting" 96-114 días que Lara ya había avanzado. No se aprueba solo (la métrica contaría
+# aprobaciones que nadie hizo): sale de "Waiting" y va a la pestaña "Advanced without review",
+# donde se puede aprobar igual. Siempre con el alias `r` = cv_reviews.
+_ADVANCED_SQL = """(
+    EXISTS (SELECT 1 FROM opportunity_candidates oc
+             WHERE oc.candidate_id = r.candidate_id
+               AND oc.opportunity_id = r.opportunity_id
+               AND TRIM(COALESCE(oc.stage_pipeline, ''))
+                   IN ('En proceso con Cliente', 'Segunda entrevista'))
+    OR EXISTS (SELECT 1 FROM candidates_batches cb
+                 JOIN batch b ON b.batch_id = cb.batch_id
+                WHERE cb.candidate_id = r.candidate_id
+                  AND b.opportunity_id = r.opportunity_id
+                  AND NULLIF(TRIM(cb.status), '') IS NOT NULL)
+    OR EXISTS (SELECT 1 FROM hire_opportunity h
+                WHERE h.candidate_id = r.candidate_id
+                  AND h.opportunity_id = r.opportunity_id)
+    OR EXISTS (SELECT 1 FROM opportunity o2
+                WHERE o2.opportunity_id = r.opportunity_id
+                  AND o2.opp_stage IN ('Close Win', 'Closed Lost'))
+)"""
+
+
 @bp.route("/cv_reviews", methods=["GET"])
 def list_cv_reviews():
     denied = _require_reviewer()
@@ -1668,11 +1698,9 @@ def list_cv_reviews():
     if opportunity_id:
         where.append("r.opportunity_id = %(opportunity_id)s")
         params["opportunity_id"] = int(opportunity_id)
-    if status:
-        if status not in ("pending", "approved", "rejected", "changes_requested", "cancelled"):
-            return jsonify({"error": "unknown status"}), 400
-        where.append("r.status = %(status)s")
-        params["status"] = status
+    # `status` se aplica al final: los counts de las pestañas usan el mismo filtro SIN él.
+    if status and status not in _QUEUE_STATUSES and status not in ("other", "advanced"):
+        return jsonify({"error": "unknown status"}), 400
     if recruiter:
         where.append("LOWER(TRIM(r.recruiter_email)) = %(recruiter)s")
         params["recruiter"] = recruiter
@@ -1681,10 +1709,38 @@ def list_cv_reviews():
         params["sales_lead"] = sales_lead
     params["limit"] = limit
     params["offset"] = offset
+    # La cola va por pestañas (Waiting · Approved · Other): cada una con su número aunque
+    # estés parado en otra, así que se cuentan con todos los filtros menos el de status.
+    base_where = list(where)
+    if status == "other":
+        where.append("r.status IN %(other_statuses)s")
+        params["other_statuses"] = _OTHER_STATUSES
+    elif status == "advanced":
+        where.append("r.status = 'pending' AND " + _ADVANCED_SQL)
+    elif status == "pending":
+        where.append("r.status = 'pending' AND NOT " + _ADVANCED_SQL)
+    elif status:
+        where.append("r.status = %(status)s")
+        params["status"] = status
 
     conn = get_connection()
     cur = conn.cursor(cursor_factory=RealDictCursor)
     try:
+        cur.execute(
+            "SELECT r.status, (r.status = 'pending' AND " + _ADVANCED_SQL + ") AS advanced, "
+            "COUNT(*) AS n FROM cv_reviews r WHERE " + " AND ".join(base_where)
+            + " GROUP BY 1, 2",
+            params,
+        )
+        counts = {"pending": 0, "advanced": 0, "approved": 0, "other": 0}
+        for c in cur.fetchall():
+            if c["advanced"]:
+                key = "advanced"
+            elif c["status"] in ("pending", "approved"):
+                key = c["status"]
+            else:
+                key = "other"
+            counts[key] += int(c["n"])
         cur.execute(
             "SELECT COUNT(*) AS total FROM cv_reviews r WHERE " + " AND ".join(where), params
         )
@@ -1720,6 +1776,7 @@ def list_cv_reviews():
         "reviews": [_serialize(r, reasons=reasons.get(r["review_id"]),
                               checklist=checklist.get(r["review_id"])) for r in rows],
         "total": total,
+        "counts": counts,
     })
 
 
@@ -1746,9 +1803,11 @@ def cv_review_pending_count():
         cur.execute(
             """
             SELECT COUNT(*)
-            FROM cv_reviews
-            WHERE status = 'pending'
-              AND (%s = '' OR LOWER(TRIM(COALESCE(sales_lead_email, ''))) = %s)
+            FROM cv_reviews r
+            WHERE r.status = 'pending'
+              -- Igual que la pestaña "Waiting": lo que ya avanzó por la opp no se cuenta.
+              AND NOT """ + _ADVANCED_SQL + """
+              AND (%s = '' OR LOWER(TRIM(COALESCE(r.sales_lead_email, ''))) = %s)
             """,
             (sales_lead, sales_lead),
         )

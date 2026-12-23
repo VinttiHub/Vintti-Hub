@@ -23,7 +23,7 @@
   <!-- Tarjeta por recruiter, compartida con recruiter-power.html. Va ANTES de
        cv-review.css para que esa pueda pisar algo si hiciera falta. -->
   <link rel="stylesheet" href="./assets/css/cv-review-cards.css?v=20260827-shared" />
-  <link rel="stylesheet" href="./assets/css/cv-review.css?v=20261001-li-reapply" />
+  <link rel="stylesheet" href="./assets/css/cv-review.css?v=20261223-advanced" />
 </head>
 
 <body class="light-mode">
@@ -71,18 +71,6 @@
         <!-- ============ Toolbar ============ -->
         <div class="hx-toolbar">
           <div class="hx-filters">
-            <label class="hx-filter">
-              <span>Status</span>
-              <select id="cvrStatus">
-                <option value="pending">Waiting for review</option>
-                <option value="">All</option>
-                <option value="approved">Approved</option>
-                <option value="changes_requested">Needs changes</option>
-                <option value="rejected">Rejected</option>
-                <option value="cancelled">Cancelled</option>
-              </select>
-            </label>
-
             <label class="hx-filter">
               <span>Recruiter</span>
               <select id="cvrRecruiter"><option value="">All recruiters</option></select>
@@ -188,6 +176,25 @@
              El JS emite un <tbody class="cvr-grp"> por oportunidad; acá sólo va el thead.
              La columna Status queda en el markup pero se esconde con .cvr-table--nostatus
              cuando todas las filas visibles comparten estado (el caso por defecto). -->
+        <!-- Pestañas de la cola: lo pendiente solo, y lo ya decidido aparte para que no se
+             mezcle en el grupo de la vacante. Reemplazan al viejo select de Status. -->
+        <div class="cvr-tabs" id="cvrTabs" role="tablist">
+          <button type="button" class="cvr-tab is-active" role="tab" data-tab="pending" aria-selected="true">
+            Waiting for review <span class="hx-tab-count" data-count="pending">—</span>
+          </button>
+          <button type="button" class="cvr-tab" role="tab" data-tab="advanced" aria-selected="false"
+                  title="Still waiting here, but the candidate already moved on in the opportunity (client process, batch outcome, hired or opp closed)">
+            Advanced without review <span class="hx-tab-count" data-count="advanced">—</span>
+          </button>
+          <button type="button" class="cvr-tab" role="tab" data-tab="approved" aria-selected="false">
+            Approved <span class="hx-tab-count" data-count="approved">—</span>
+          </button>
+          <button type="button" class="cvr-tab" role="tab" data-tab="other" aria-selected="false"
+                  title="Rejected, needs changes and cancelled">
+            Other <span class="hx-tab-count" data-count="other">—</span>
+          </button>
+        </div>
+
         <div class="hx-table-wrap" id="cvrQueueWrap" hidden>
           <table class="hx-table cvr-table" id="cvrQueueTable">
             <thead>
@@ -398,6 +405,6 @@
   <script src="./assets/js/sidebar.js?v=20261026-role-access" defer></script>
   <!-- defer preserva el orden, así que CvReviewCards ya existe cuando corre cv-review.js -->
   <script src="./assets/js/cv-review-cards.js?v=20260827-shared" defer></script>
-  <script src="./assets/js/cv-review.js?v=20261028-opp-filter" defer></script>
+  <script src="./assets/js/cv-review.js?v=20261223-advanced" defer></script>
 </body>
 </html>

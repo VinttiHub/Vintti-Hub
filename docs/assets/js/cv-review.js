@@ -160,6 +160,38 @@
   // buscador re-renderiza en cada tecla: sin esto, escribir colapsaría todo lo que abriste.
   const openGroups = new Set();
 
+  // Pestaña activa de la cola. Lo pendiente va solo; lo decidido, aparte: si se mezclaban,
+  // en el grupo de la vacante los aprobados se confundían con los que faltaba revisar.
+  let activeTab = 'pending';
+  // El deep-link a una vacante salta a la primera pestaña con filas si Waiting está vacía,
+  // una sola vez: después la pestaña la elige la persona.
+  let tabAutoPick = !!deepOppId;
+  // Un pending que ya avanzó en la opp (backend: _ADVANCED_SQL) sale de "Waiting" y va a
+  // "advanced"; el review suelto no trae ese dato, así que acá un pending cae en Waiting.
+  const TAB_OF = s => (s === 'pending' || s === 'approved') ? s : 'other';
+  const TAB_EMPTY = {
+    pending:  ['Nothing to review', 'When a recruiter sends a CV for sign-off, it lands here.'],
+    advanced: ['Nothing here', 'CVs still waiting here whose candidate already moved on in the opportunity show up here. You can still approve them.'],
+    approved: ['No approved CVs', 'CVs you approve move here, out of the waiting list.'],
+    other:    ['Nothing here', 'Rejected, needs-changes and cancelled CVs show up here.'],
+  };
+
+  function setTab(tab) {
+    activeTab = tab;
+    document.querySelectorAll('#cvrTabs .cvr-tab').forEach(b => {
+      const on = b.dataset.tab === tab;
+      b.classList.toggle('is-active', on);
+      b.setAttribute('aria-selected', String(on));
+    });
+  }
+
+  function renderTabCounts(counts) {
+    document.querySelectorAll('#cvrTabs [data-count]').forEach(el => {
+      const n = counts ? counts[el.dataset.count] : null;
+      el.textContent = (n === null || n === undefined) ? '—' : n;
+    });
+  }
+
   // El <tbody> lo emite renderQueue (uno por vacante), así que limpiar la cola es sacar
   // los tbody y dejar el thead en pie.
   function clearQueue() {
@@ -208,7 +240,11 @@
     if (!list.length) {
       clearQueue();
       show($('cvrQueueWrap'), false);
-      show($('cvrQueueEmpty'), true);
+      const empty = $('cvrQueueEmpty');
+      const [h, p] = TAB_EMPTY[activeTab] || TAB_EMPTY.pending;
+      empty.querySelector('h3').textContent = h;
+      empty.querySelector('p').textContent = p;
+      show(empty, true);
       return;
     }
     show($('cvrQueueEmpty'), false);
@@ -2054,7 +2090,7 @@ ${/* v7 dejó de capear y de poner pisos. Un análisis guardado de antes sigue m
     }
   }
 
-  function openDrawer(reviewId) {
+  function openDrawer(reviewId, opts = {}) {
     $('cvrDrawerError').textContent = '';
     setDecisionMode(null);
     // Los tildes son de la review anterior. Sin esto, abrir una y después otra arrastraría
@@ -2078,6 +2114,12 @@ ${/* v7 dejó de capear y de poner pisos. Un análisis guardado de antes sigue m
       .then(data => {
         const r = data.review;
         currentReview = r;
+        // Link del mail a un review: la cola de atrás muestra la pestaña de ese review.
+        if (opts.syncTab && TAB_OF(r.status) !== activeTab) {
+          tabAutoPick = false;
+          setTab(TAB_OF(r.status));
+          refresh();
+        }
 
         $('cvrDrawerTitle').textContent = r.candidate_name || 'Candidate';
         $('cvrDrawerEyebrow').textContent = `Round ${r.round} · ${r.status}`;
@@ -2328,7 +2370,7 @@ ${/* v7 dejó de capear y de poner pisos. Un análisis guardado de antes sigue m
 
   const queryString = () => {
     const p = new URLSearchParams();
-    if ($('cvrStatus').value) p.set('status', $('cvrStatus').value);
+    p.set('status', activeTab);
     if ($('cvrRecruiter').value) p.set('recruiter', $('cvrRecruiter').value);
     if ($('cvrMine').checked) p.set('mine', '1');
     // El filtro del deep-link va al backend: filtrado sólo acá, los reviews de un batch nuevo
@@ -2348,16 +2390,37 @@ ${/* v7 dejó de capear y de poner pisos. Un análisis guardado de antes sigue m
     return p.toString();
   };
 
+  // Cambiar de pestaña rápido dispara refresh superpuestos: sólo pinta el último.
+  let queueSeq = 0;
+
   function refresh() {
+    const seq = ++queueSeq;
     show($('cvrQueueLoading'), true);
     show($('cvrQueueWrap'), false);
     show($('cvrQueueEmpty'), false);
 
     fetch(`${API}/cv_reviews?${queryString()}`, { headers: headers() })
       .then(r => r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`)))
-      .then(d => { queueRows = d.reviews || []; renderQueue(); })
+      .then(d => {
+        if (seq !== queueSeq) return;
+        const counts = d.counts || null;
+        renderTabCounts(counts);
+        // Link del mail de un batch: si ya no queda nada esperando en esa vacante, mostrar
+        // lo que sí hay en vez de una cola vacía que haga parecer roto el botón.
+        if (tabAutoPick && counts) {
+          tabAutoPick = false;
+          if (!counts[activeTab]) {
+            const next = ['pending', 'advanced', 'approved', 'other'].find(t => counts[t]);
+            if (next && next !== activeTab) { setTab(next); refresh(); return; }
+          }
+        }
+        queueRows = d.reviews || [];
+        renderQueue();
+      })
       .catch(err => {
+        if (seq !== queueSeq) return;
         queueRows = [];
+        renderTabCounts(null);
         clearQueue();
         show($('cvrQueueLoading'), false);
         show($('cvrQueueWrap'), false);
@@ -2420,10 +2483,10 @@ ${/* v7 dejó de capear y de poner pisos. Un análisis guardado de antes sigue m
     $('cvrMine').checked = !isOversight;
     $('cvrMineLabel').textContent = isOversight ? 'Only mine' : 'Only my opportunities';
 
-    // Un deep-link desde un mail es una instrucción explícita: mostrame ESTO. Los defaults
-    // (status="pending", "sólo mis oportunidades") lo esconderían si el review ya se decidió
-    // o si es de otro sales lead, y el botón del mail parecería roto.
-    if (deepReviewId || deepOppId) $('cvrStatus').value = '';
+    // Un deep-link desde un mail es una instrucción explícita: mostrame ESTO. "Sólo mis
+    // oportunidades" lo escondería si es de otro sales lead. La pestaña ya no se abre en
+    // "All" (mezclaba aprobados con pendientes): la de un review la pone openDrawer según
+    // su status, y la de una vacante salta a la primera con filas (tabAutoPick).
     if (deepOppId) $('cvrMine').checked = false;
 
     updateScopeHint(isOversight);
@@ -2431,7 +2494,13 @@ ${/* v7 dejó de capear y de poner pisos. Un análisis guardado de antes sigue m
 
     $('cvrApply').addEventListener('click', refresh);
     $('cvrRefresh').addEventListener('click', refresh);
-    $('cvrStatus').addEventListener('change', refresh);
+    $('cvrTabs').addEventListener('click', e => {
+      const b = e.target.closest('.cvr-tab');
+      if (!b || b.dataset.tab === activeTab) return;
+      tabAutoPick = false;
+      setTab(b.dataset.tab);
+      refresh();
+    });
     $('cvrRecruiter').addEventListener('change', refresh);
     $('cvrMine').addEventListener('change', refresh);
     // El buscador filtra en memoria: la cola ya está cargada, no hace falta ir al backend.
@@ -2558,7 +2627,7 @@ ${/* v7 dejó de capear y de poner pisos. Un análisis guardado de antes sigue m
     Promise.all([loadReasons(), loadChecklistItems(), loadRecruiters()]).then(() => {
       refresh();
       // openDrawer se trae el review por su id, así que no espera a la cola.
-      if (deepReviewId) openDrawer(deepReviewId);
+      if (deepReviewId) openDrawer(deepReviewId, { syncTab: true });
     });
   });
 })();

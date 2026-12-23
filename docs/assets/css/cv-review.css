@@ -154,6 +154,26 @@
    informa nada, sólo suma una columna de píldoras amarillas. */
 .cvr-table--nostatus .cvr-col-status { display: none; }
 
+/* Pestañas de la cola: Waiting · Approved · Other. Lo aprobado no se mezcla con lo que
+   falta revisar en el grupo de la vacante. */
+.cvr-tabs {
+  display: flex; gap: 4px;
+  margin: 4px 0 12px;
+  border-bottom: 1px solid var(--hx-line);
+}
+.cvr-tab {
+  appearance: none; background: none; border: 0; cursor: pointer;
+  font: inherit; font-size: 13px; font-weight: 600; color: var(--hx-muted);
+  padding: 9px 12px; margin-bottom: -1px;
+  border-bottom: 2px solid transparent;
+  transition: color .15s, border-color .15s;
+}
+.cvr-tab:hover { color: var(--hx-ink); }
+.cvr-tab.is-active { color: #003bff; border-bottom-color: #003bff; }
+.cvr-tab.is-active .hx-tab-count {
+  background: color-mix(in srgb, #003bff 12%, transparent); color: #003bff;
+}
+
 /* Colapsada, la lista de grupos ES la tabla: tiene que respirar igual que cualquier
    otra fila de .hx-table, no verse como una barra de sección apretada. */
 .cvr-table td { padding: 13px 16px; }

@@ -111,6 +111,21 @@ la job, o si se lo pone como default de la company — y eso se hace en Apriora,
   pestañas que quedaron abiertas de antes del reinicio.
 - No confundir con `cv_review_checklist`, que son los defectos que marca el reviewer.
 
+## CV Review: pestañas de la cola (2026-12-23)
+
+- `cv-review.html` ya no tiene select de Status: la cola va por pestañas **Waiting for review** ·
+  **Advanced without review** · **Approved** · **Other** (rejected, changes_requested, cancelled).
+- **Advanced without review** = `pending` cuyo candidato ya avanzó por la opp sin que nadie tocara
+  Approve (`_ADVANCED_SQL`): `stage_pipeline` en «En proceso con Cliente»/«Segunda entrevista»,
+  un status no vacío en `candidates_batches` de esa opp, fila en `hire_opportunity`, o la opp en
+  Close Win/Closed Lost. **No se aprueba solo** (las métricas contarían aprobaciones que nadie
+  hizo); sale de Waiting y de la burbuja del sidebar (`/cv_reviews/pending_count`), y se puede
+  aprobar igual desde esa pestaña. Origen: opp 647, tres CVs «Waiting» 96-114 días ya avanzados.
+- `GET /cv_reviews` acepta `status=advanced|other` (`pending` = pendiente y NO avanzado) y devuelve
+  `counts: {pending, advanced, approved, other}` con los mismos filtros menos el de status.
+- Deep-links: `?opportunity_id=` arranca en Waiting y, si está vacía, salta a la primera pestaña
+  con filas; `?review_id=` pone la pestaña del status de ese review al abrir el drawer.
+
 ## JD Review: el CV Review, pero para la Job Description
 
 > Pendiente de confirmar por la owner (al 2026-09-25): la lista `CHECKLIST_ITEMS` de
