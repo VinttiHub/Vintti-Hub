@@ -2798,18 +2798,77 @@ function paintWaBtn(){
         }).catch((err) => console.warn(`Failed to update ${field}`, err));
       };
 
-      if (richFactory) {
-        const redFlagsEditor = window.RichComments.enhance('redFlags', {
-          placeholder: 'No red flags',
-          onBlur: (html) => ensureCandidatePatch('red_flags', html)
+      // Campos que también completa la nube desde la entrevista (función hub-ficha, Lara 23-dic-2026).
+      // 1) Solo se guardan si la persona los cambió: antes se guardaban al salir del campo aunque
+      //    no hubiera cambios, y la pantalla vieja pisaba lo que había agregado la nube.
+      // 2) Al entrar al campo se trae el valor actual del Hub.
+      // 3) Si al guardar el Hub tiene algo nuevo arriba (lo que agregó la nube), se conserva.
+      const fetchCandidateField = async (field) => {
+        try {
+          const res = await fetch(`${candidatesApiBase()}/candidates/${candidateId}`);
+          if (!res.ok) return null;
+          const fresh = await res.json();
+          return fresh && typeof fresh === 'object' ? (fresh[field] || '') : null;
+        } catch (err) {
+          return null;
+        }
+      };
+      const guardCloudField = (field, { read, write, separator }) => {
+        const state = { raw: data[field] || '', shown: read() };
+        const remember = (raw) => { state.raw = raw; state.shown = read(); };
+        return {
+          async onFocus() {
+            if (!candidateId) return;
+            const fresh = await fetchCandidateField(field);
+            if (fresh === null || fresh === state.raw || read() !== state.shown) return;
+            write(fresh);
+            remember(fresh);
+          },
+          async onBlur() {
+            const typed = read();
+            if (typed === state.shown) return;
+            let finalValue = typed;
+            const fresh = await fetchCandidateField(field);
+            if (fresh !== null && fresh !== state.raw && fresh.endsWith(state.raw)) {
+              const added = fresh.slice(0, fresh.length - state.raw.length);
+              finalValue = state.raw ? added + typed : (typed ? fresh + separator + typed : fresh);
+              write(finalValue);
+            }
+            ensureCandidatePatch(field, finalValue);
+            remember(finalValue);
+          },
+        };
+      };
+      const guardRichEditor = (id, field, placeholder) => {
+        let guard = null;
+        const editor = window.RichComments.enhance(id, {
+          placeholder,
+          onBlur: () => { if (guard) guard.onBlur(); }
         });
-        if (redFlagsEditor) redFlagsEditor.setHTML(data.red_flags || '');
+        if (!editor) return;
+        editor.setHTML(data[field] || '');
+        guard = guardCloudField(field, {
+          read: () => editor.getHTML(),
+          write: (html) => editor.setHTML(html),
+          separator: ''
+        });
+        editor.editor.addEventListener('focus', () => guard.onFocus());
+      };
+      const guardPlainInput = (input, field) => {
+        if (!input) return;
+        input.value = data[field] || '';
+        const guard = guardCloudField(field, {
+          read: () => input.value.trim(),
+          write: (text) => { input.value = text; },
+          separator: '\n\n'
+        });
+        input.addEventListener('focus', () => guard.onFocus());
+        input.addEventListener('blur', () => guard.onBlur());
+      };
 
-        const commentsEditor = window.RichComments.enhance('comments', {
-          placeholder: 'No comments',
-          onBlur: (html) => ensureCandidatePatch('comments', html)
-        });
-        if (commentsEditor) commentsEditor.setHTML(data.comments || '');
+      if (richFactory) {
+        guardRichEditor('redFlags', 'red_flags', 'No red flags');
+        guardRichEditor('comments', 'comments', 'No comments');
 
         const processErrorEditor = window.RichComments.enhance('processError', {
           placeholder: 'No process errors',
@@ -2828,21 +2887,8 @@ function paintWaBtn(){
         });
       }
 
-      const otherProcessInput = document.getElementById('other-process');
-      if (otherProcessInput) {
-        otherProcessInput.value = data.other_process || '';
-        otherProcessInput.addEventListener('blur', () => {
-          ensureCandidatePatch('other_process', otherProcessInput.value.trim());
-        });
-      }
-
-      const vacationsInput = document.getElementById('vacations');
-      if (vacationsInput) {
-        vacationsInput.value = data.vacations || '';
-        vacationsInput.addEventListener('blur', () => {
-          ensureCandidatePatch('vacations', vacationsInput.value.trim());
-        });
-      }
+      guardPlainInput(document.getElementById('other-process'), 'other_process');
+      guardPlainInput(document.getElementById('vacations'), 'vacations');
 
       const usaNationalityInput = document.getElementById('usa-nationality');
       if (usaNationalityInput) {
