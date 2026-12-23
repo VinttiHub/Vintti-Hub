@@ -45,19 +45,21 @@ Tres cosas que no son obvias:
   pondría en cero las preguntas del rol que Apriora genera desde la JD, que son el grueso de la
   entrevista.
 
-### La 7ª: dos trabajos / negocio aparte (knockout, desde 2026-11-30)
+### La 7ª: dos trabajos / negocio aparte (flag, no descarte)
 
-`two_jobs` pregunta si el candidato tiene dos trabajos o un negocio aparte. **Ante cualquier sí**
-(aunque diga que lo dejaría), Alex le dice con amabilidad que por ahora no puede seguir en el
-proceso y termina la entrevista. Así lo decidió la owner el 2026-11-30.
+`two_jobs` pregunta si el candidato tiene dos trabajos o un negocio aparte. Ante un sí, Alex hace
+**una** repregunta corta (qué es, si es pago, horas por semana) y **sigue la entrevista completa**.
+Decide la recruiter. Entre el 2026-11-30 y el template v3 (2026-12-23) Alex cortaba la entrevista;
+la owner lo cambió porque había quien decía que sí y después aclaraba que era un hobby.
 
-- **Es best-effort.** La API de Apriora no tiene campo para descartar al candidato ni para
-  cortar la entrevista: sólo existe la `interviewInstructions` de la pregunta (y una línea en
-  `additionalInterviewInstructions` para que la haga temprano). Por eso lleva el tag
-  `Two Jobs or Separate Business` (Yes/No): si Alex no corta, igual queda la marca.
-- Vive en el template **v2** (`Vintti Hub - Screening obligatorio v2`). Para que aplique hay que
-  crear el template y repuntar `APRIORA_TEMPLATE_ID`. Las positions que ya existían no la
-  tienen.
+- **Dos tags**: `Two Jobs or Separate Business` (Yes/No, «Yes» aunque sea un hobby: es una marca
+  para revisar) y `Two Jobs Detail` (una frase con lo que explicó; sale de `detail_tag`).
+- **En el Hub**: chip `🚩 2 jobs?` al lado del Apriora Score en la tarjeta del Pipeline, con el
+  detalle en el tooltip (`alexTwoJobsFlag()` en `pipeline.js`, que busca los tags **por nombre**:
+  si se renombran en `alex.py`, cambiarlos ahí también).
+- **Es best-effort**: que no corte es una `interviewInstructions`, no un campo de la API.
+- Vive en el template **v3** (`Vintti Hub - Screening obligatorio v3`), vía `APRIORA_TEMPLATE_ID`.
+  Las positions creadas con el v2 no se editan: siguen cortando, y muestran la 🚩 sin detalle.
 - **`since` en la pregunta**: `question_check` sólo la exige a positions con un `ok` en
   `apriora_job_creations` desde esa fecha (`_alex_position_created_at()` →
   `check_screening_questions(reports, created_at)`). A las viejas no se les exige, porque el

@@ -190,10 +190,10 @@ APRIORA_SCREENING_QUESTIONS = [
         "match": r"citizen",
     },
     {
-        # Knockout: ante cualquier "sí" Alex corta la entrevista (decisión de la
-        # owner, 2026-11-30). La API de Apriora no tiene campo de descarte ni de
-        # "terminar entrevista": esto es una instrucción a Alex, best-effort. Por eso
-        # el tag — si Alex no corta, igual queda la marca.
+        # Flag, NO descarte (owner, 2026-12-23). Hasta el template v2 Alex cortaba la
+        # entrevista ante cualquier "sí", y se perdían candidatos que después
+        # aclaraban que era un hobby. Ahora pide que lo expliquen, sigue, y el tag
+        # queda para que decida la recruiter (chip en la tarjeta del Pipeline).
         "key": "two_jobs",
         "content": (
             "Do you currently have two jobs, or a separate business? If so, I want to let "
@@ -201,25 +201,35 @@ APRIORA_SCREENING_QUESTIONS = [
             "working two jobs, as this is a requirement from the client."
         ),
         "interview_instructions": (
-            "Ask this question verbatim, early in the interview. If the candidate says they "
-            "currently have a second job, a separate business, or any other ongoing paid work "
-            "\u2014 even if they add that they would quit it \u2014 do not argue, negotiate or "
-            "insist. Kindly tell them: \"Thank you for being honest. Unfortunately, at this "
-            "time we're not able to move you forward in this process, since this is a strict "
-            "requirement from the client. We really appreciate your time.\" Then ask no "
-            "further questions and end the interview politely. If they say no, continue the "
-            "interview normally."
+            "Ask this question verbatim. If the candidate says yes, or mentions any other "
+            "job, business or side activity, ask ONE short follow-up: what it is, whether it "
+            "is paid, and roughly how many hours per week it takes. Then thank them and "
+            "continue the interview normally with all the remaining questions. Whatever they "
+            "answer, never reject the candidate, never tell them they cannot move forward, "
+            "and never end the interview because of this answer: our team reviews it "
+            "afterwards. Do not argue or negotiate."
         ),
         "tag_name": "Two Jobs or Separate Business",
         "tag_instructions": (
-            "Yes if the candidate currently has a second job, a separate business or any "
-            "other ongoing paid work, No otherwise."
+            "Yes if the candidate answered yes or mentioned any other job, business or side "
+            "activity, even if they later clarified that it is only a hobby or unpaid. No "
+            "otherwise. This only marks the candidate for human review; it is not a rejection."
         ),
         "tag_options": ["Yes", "No"],
+        # Tag extra de texto libre. No es una pregunta: check_screening_questions lo ignora.
+        "detail_tag": {
+            "name": "Two Jobs Detail",
+            "instructions": (
+                "Only if the candidate mentioned another job, business or side activity: one "
+                "short sentence with what it is, whether it is paid and the hours per week, "
+                "e.g. 'Teaches tennis as a hobby, unpaid, weekends only'. Leave empty otherwise."
+            ),
+        },
         "match": r"two jobs|separate business|second job|another job|side business",
         # Las positions creadas antes no la tienen (el guion no se puede editar): el
         # chequeo de question_check no la cuenta para ellas. Tiene que coincidir con
-        # el día en que APRIORA_TEMPLATE_ID pasa a apuntar al template v2.
+        # el día en que APRIORA_TEMPLATE_ID pasó a apuntar al template v2 (el v3 no
+        # agrega preguntas: no se toca).
         "since": "2026-11-30",
     },
 ]
@@ -227,7 +237,7 @@ APRIORA_SCREENING_QUESTIONS = [
 # Nombre del template en Apriora. Tiene que ser único por company y NO se puede
 # renombrar ni borrar por API (sólo hay GET y POST), así que un cambio en las
 # preguntas = template nuevo con otro nombre + repuntar APRIORA_TEMPLATE_ID.
-APRIORA_TEMPLATE_NAME = "Vintti Hub - Screening obligatorio v2"
+APRIORA_TEMPLATE_NAME = "Vintti Hub - Screening obligatorio v3"
 
 
 def screening_question_texts():
@@ -238,7 +248,7 @@ def screening_question_texts():
 
 def build_template_payload(name=None):
     """Body de `POST /templates`: las 7 preguntas obligatorias + el criterio de
-    inglés C1 + un tag por pregunta.
+    inglés C1 + un tag por pregunta (más el `detail_tag` de las que lo tengan).
 
     Dos decisiones que no son obvias:
 
@@ -259,9 +269,8 @@ def build_template_payload(name=None):
         ),
         "additionalInterviewInstructions": (
             "All candidates are hired as independent contractors based outside the United "
-            "States. Ask the two-jobs / separate-business question early in the interview: "
-            "a candidate who answers yes cannot continue, and should not spend the whole "
-            "interview first."
+            "States. The answer to the two-jobs / separate-business question never ends the "
+            "interview: ask the short follow-up and continue with the remaining questions."
         ),
         "questions": [
             {"content": q["content"], "interviewInstructions": q["interview_instructions"]}
@@ -279,6 +288,13 @@ def build_template_payload(name=None):
                 **({"outputOptions": q["tag_options"]} if q["tag_options"] else {}),
             }
             for q in APRIORA_SCREENING_QUESTIONS
+        ] + [
+            {
+                "name": q["detail_tag"]["name"],
+                "outputType": "string",
+                "instructions": q["detail_tag"]["instructions"],
+            }
+            for q in APRIORA_SCREENING_QUESTIONS if q.get("detail_tag")
         ],
     }
 

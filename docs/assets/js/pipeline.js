@@ -1852,6 +1852,20 @@ function sortPipelineColumnsByAlexScore(interviews) {
   });
 }
 
+// 🚩 «Dos trabajos»: es una marca para revisar, no un descarte. Los nombres de los
+// tags los fija backend/utils/alex.py (tag_name y detail_tag de `two_jobs`).
+function alexTagValue(iv, name) {
+  const norm = (v) => String(v ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
+  const tag = (Array.isArray(iv.tags) ? iv.tags : []).find(t => t && norm(t.name) === norm(name));
+  const value = String(tag?.value ?? '').trim();
+  return value.toLowerCase() === 'null' ? '' : value;
+}
+
+function alexTwoJobsFlag(iv) {
+  if (alexTagValue(iv, 'Two Jobs or Separate Business').toLowerCase() !== 'yes') return null;
+  return { detail: alexTagValue(iv, 'Two Jobs Detail') };
+}
+
 // Construye el elemento .alex-interview: un badge de score clicable que lleva a
 // la página del reporte del candidato en Apriora.
 function buildAlexInterviewEl(iv) {
@@ -1877,6 +1891,13 @@ function buildAlexInterviewEl(iv) {
   badge.className = 'alex-badge ' + alexScoreTierClass(score);
   badge.textContent = label;
   wrap.appendChild(badge);
+
+  if (alexTwoJobsFlag(iv)) {
+    const flag = document.createElement('span');
+    flag.className = 'alex-badge alex-flag';
+    flag.textContent = '🚩 2 jobs?';
+    wrap.appendChild(flag);
+  }
 
   // Tooltip compartido (montado en <body>): se llena y posiciona en hover.
   wrap.addEventListener('mouseenter', () => showAlexTip(iv, badge));
@@ -1942,6 +1963,14 @@ function alexScoreTierClass(score) {
 // Llena el tooltip con el feedback general + skills evaluadas del reporte.
 function fillAlexTooltip(tip, iv) {
   tip.innerHTML = '';
+
+  const twoJobs = alexTwoJobsFlag(iv);
+  if (twoJobs) {
+    const f = document.createElement('div');
+    f.className = 'alex-tip-flag';
+    f.textContent = '🚩 Dijo que tiene otro trabajo o negocio' + (twoJobs.detail ? `: ${twoJobs.detail}` : '');
+    tip.appendChild(f);
+  }
 
   if (iv.overall_feedback) {
     const fb = document.createElement('div');
