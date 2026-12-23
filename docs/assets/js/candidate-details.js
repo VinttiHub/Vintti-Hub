@@ -180,6 +180,27 @@ function candidatesApiBase(){
     : 'https://7m6mw95m8y.us-east-2.awsapprunner.com';
 }
 
+// Una fila por vacante, en el orden del backend y con los datos de su batch más reciente.
+// OJO: el endpoint también trae filas con el batch_status de un batch de OTRA vacante; se
+// reconocen porque llegan con batch_id null, y ese estado se descarta.
+function dedupeCandidateOpportunities(data){
+  const byId = new Map();
+  const isNewer = (a, b) => (Number(a.batch_number) - Number(b.batch_number)
+    || Number(a.batch_id) - Number(b.batch_id)) > 0;
+  (Array.isArray(data) ? data : []).forEach(opp => {
+    const id = opp?.opportunity_id;
+    if (!id) return;
+    if (!byId.has(id)) byId.set(id, { ...opp, batch_id: null, batch_number: null, batch_status: null });
+    const kept = byId.get(id);
+    if (opp.batch_id != null && (kept.batch_id == null || isNewer(opp, kept))) {
+      kept.batch_id = opp.batch_id;
+      kept.batch_number = opp.batch_number;
+      kept.batch_status = opp.batch_status;
+    }
+  });
+  return [...byId.values()];
+}
+
 // Nada en esta página cambia la relación candidato↔oportunidad, así que cachear
 // es seguro. Si algún día se agrega "asociar candidato a oportunidad" acá,
 // llamar con { force: true }.
@@ -190,17 +211,7 @@ function fetchCandidateOpportunities(candidateId, { force = false } = {}){
 
   const p = fetch(`${candidatesApiBase()}/candidates/${key}/opportunities`)
     .then(r => { if (!r.ok) throw new Error(`GET opportunities failed ${r.status}`); return r.json(); })
-    .then(data => {
-      const seen = new Set();
-      const out  = [];                 // conserva el orden que devuelve el backend
-      (Array.isArray(data) ? data : []).forEach(opp => {
-        const id = opp?.opportunity_id;
-        if (!id || seen.has(id)) return;
-        seen.add(id);
-        out.push(opp);
-      });
-      return out;
-    })
+    .then(dedupeCandidateOpportunities)
     .catch(err => { delete window.__candidateOppsCache[key]; throw err; });
 
   window.__candidateOppsCache[key] = p;
@@ -4578,6 +4589,36 @@ if (hireRevenue){
   // El selector del AI popup vive en otro IIFE y no alcanza esta función.
   window.formatCandidatePipelineStage = formatCandidatePipelineStage;
 
+  // Estado del candidato en el batch de esa vacante; '' si no está en ninguno. Mismo mapa y
+  // mismo default que el dropdown de batches (getCanonicalCandidateStatus, opportunity-detail.js).
+  function batchStageLabel(opp) {
+    if (opp?.batch_id == null) return '';
+    const raw = String(opp.batch_status || '').trim();
+    if (!raw) return 'Client Interviewing';
+    return {
+      'rejected by sales': 'Rejected By Sales',
+      'client rejected cv': 'Client Rejected CV',
+      'client interviewing/testing': 'Client Interviewing',
+      'client interviewing': 'Client Interviewing',
+      'candidate testing': 'Candidate Testing',
+      'client rejected after interviewing': 'Client Rejected after interviewing',
+      'candidate failed test': 'Candidate Failed Test',
+      'candidate abandoned process': 'Candidate abandoned process',
+      'client abandoned process': 'Client abandoned process',
+      'client hired': 'Candidate hired',
+      'candidate hired': 'Candidate hired'
+    }[raw.toLowerCase()] || raw;
+  }
+
+  // Mismos tonos que el dropdown de batches (getCandidateStatusTone, opportunity-detail.js).
+  function batchStageTone(label) {
+    const s = label.toLowerCase();
+    if (s.includes('hired')) return 'success';
+    if (s.includes('rejected') || s.includes('abandoned')) return 'danger';
+    if (s.includes('interview') || s.includes('testing')) return 'warning';
+    return 'info';
+  }
+
   window.loadOpportunitiesForCandidate = function () {
     // Fetch + dedupe compartidos con el selector del AI popup.
     fetchCandidateOpportunities(candidateId)
@@ -4593,10 +4634,14 @@ if (hireRevenue){
             <td>${opp.opp_position_name || ''}</td>
             <td>${opp.opp_sales_lead || ''}</td>
             <td>${opp.opp_stage || ''}</td>
-            <td>${formatCandidatePipelineStage(opp.candidate_stage)}</td>
+            <td><span class="opp-batch-stage"></span></td>
             <td>${opp.client_name || ''}</td>
             <td>${opp.opp_hr_lead || ''}</td>
           `;
+          const stageEl = row.querySelector('.opp-batch-stage');
+          const stage = batchStageLabel(opp);
+          stageEl.textContent = stage || 'Not in a batch';
+          if (stage) stageEl.dataset.statusTone = batchStageTone(stage);
           row.addEventListener('click', () => {
             window.location.href = `./opportunity-detail.html?id=${opp.opportunity_id}`;
           });

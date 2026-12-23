@@ -1907,6 +1907,22 @@ select:focus {
 #opportunitiesTable td {
   color: #111827;
 }
+/* Candidate Stage: mismos colores que .candidate-status-dropdown (opportunity-detail.css).
+   Sin tono = "Not in a batch", texto gris sin pastilla. */
+.opp-batch-stage { color: #9ca3af; }
+.opp-batch-stage[data-status-tone] {
+  display: inline-block;
+  padding: 5px 14px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.35;
+}
+.opp-batch-stage[data-status-tone="info"] { color: #2970ff; background: #dbeafe; border-color: #bfdbfe; }
+.opp-batch-stage[data-status-tone="warning"] { color: #c27a16; background: #fdeccf; border-color: #f7d9a3; }
+.opp-batch-stage[data-status-tone="success"] { color: #159947; background: #d6f5df; border-color: #b3ecc5; }
+.opp-batch-stage[data-status-tone="danger"] { color: #d14343; background: #fde0e0; border-color: #f7b9b9; }
 
 .linkedin-link:hover {
   transform: scale(1.2);
