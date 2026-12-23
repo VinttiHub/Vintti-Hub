@@ -16,12 +16,15 @@
   var AREAS = ['AM', 'Sales', 'MKT', 'Otros'];
   // Paleta de marca: AM violet · Sales blue · MKT magenta · Otros cyan.
   var AREA_COLOR = { AM: '#6c38ff', Sales: '#003bff', MKT: '#ff1fdb', Otros: '#4ba9ff' };
-  var AREA_HINT = {
-    AM: 'New opportunities by AM (misma regla que la card de Management)',
-    Sales: 'Conversion Channel «Outbound…»',
-    MKT: 'Conversion Channel de marketing (Website Organic, Social Media, AI, Webinar, Paid Media, Event, Email Marketing, Newsletter, Press Action)',
-    Otros: 'Referral, Connected Inbox, Import, NA, Other o sin Conversion Channel'
-  };
+  // Dimensión que reparte Sales / MKT / Otros. AM no depende de ella (sale de las opps).
+  var DIMS = [['channel', 'Conversion Channel'], ['origin', 'Origin']];
+  var DIM_NAME = { channel: 'Conversion Channel', origin: 'Origin' };
+  function areaHint(a, dim) {
+    if (a === 'AM') return 'New opportunities by AM (misma regla que la card de Management)';
+    if (a === 'Sales') return DIM_NAME[dim] + ' «Outbound…»';
+    if (a === 'MKT') return DIM_NAME[dim] + ' de marketing (Website Organic, Social Media, AI, Webinar, Paid Media, Event, Email Marketing, Newsletter, Press Action)';
+    return 'Referral, Connected Inbox, Import, NA, Other o sin ' + DIM_NAME[dim];
+  }
   var MONTHS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
   var FREQS = [['month', 'Mensual'], ['week', 'Semanal'], ['day', 'Últimos 30 días']];
   var FREQ_WORD = { month: 'mes', week: 'semana', day: 'día' };
@@ -74,7 +77,7 @@
   function mount(el) {
     var today = todayIso();
     var DEF = { freq: 'month', from: today.slice(0, 4) + '-01-01', to: today };
-    var st = { freq: DEF.freq, from: DEF.from, to: DEF.to, ytd: { from: DEF.from, to: DEF.to },
+    var st = { dim: 'channel', hasOrigin: true, freq: DEF.freq, from: DEF.from, to: DEF.to, ytd: { from: DEF.from, to: DEF.to },
       areas: null, rows: [], loading: true, error: '', reqId: 0 };
     try { var saved = localStorage.getItem(PREF); if (saved && FREQS.some(function (f) { return f[0] === saved; })) st.freq = saved; } catch (e) {}
     if (st.freq === 'day') { st.from = addDays(today, -29); st.to = today; }
@@ -84,6 +87,9 @@
         '<header class="sqa-head">' +
           '<div class="sqa-title"><h2>SQLs by Area</h2></div>' +
           '<div class="sqa-controls">' +
+            '<div class="sqa-seg" role="group" aria-label="Clasificar áreas por">' + DIMS.map(function (d) {
+              return '<button type="button" data-dim="' + d[0] + '" title="Repartir Sales / MKT / Otros según el ' + d[1] + '">' + d[1] + '</button>';
+            }).join('') + '</div>' +
             '<div class="sqa-seg" role="group" aria-label="Frecuencia">' + FREQS.map(function (f) {
               return '<button type="button" data-freq="' + f[0] + '">' + f[1] + '</button>';
             }).join('') + '</div>' +
@@ -129,6 +135,9 @@
         .then(function (data) {
           if (id !== st.reqId) return;
           st.rows = (data.rows || []).filter(function (r) { return r.date; });
+          // Backend sin `area_origin` (todavía sin deployar): no se ofrece Origin.
+          st.hasOrigin = st.rows.every(function (r) { return !!r.area_origin; });
+          if (!st.hasOrigin) st.dim = 'channel';
           st.loading = false;
           render();
         })
@@ -139,12 +148,13 @@
         });
     }
 
+    function areaOf(r) { return st.dim === 'origin' ? r.area_origin : r.area; }
     function areasOn() { return st.areas || AREAS; }
     function rowsOn() {
       var on = areasOn();
-      return st.rows.filter(function (r) { return on.indexOf(r.area) !== -1 && r.date >= st.from && r.date <= st.to; });
+      return st.rows.filter(function (r) { return on.indexOf(areaOf(r)) !== -1 && r.date >= st.from && r.date <= st.to; });
     }
-    function isDefault() { return st.freq === DEF.freq && st.from === DEF.from && st.to === DEF.to && !st.areas; }
+    function isDefault() { return st.dim === 'channel' && st.freq === DEF.freq && st.from === DEF.from && st.to === DEF.to && !st.areas; }
 
     function renderAreas() {
       var all = !st.areas;
@@ -152,7 +162,7 @@
         '<button type="button" class="sqa-chip' + (all ? ' is-on' : '') + '" data-area-all>Todas las áreas</button>' +
         AREAS.map(function (a) {
           var on = !all && st.areas.indexOf(a) !== -1;
-          return '<button type="button" class="sqa-chip' + (on ? ' is-on' : '') + '" data-area="' + a + '" style="--c:' + AREA_COLOR[a] + '" title="' + esc(AREA_HINT[a]) + '">' +
+          return '<button type="button" class="sqa-chip' + (on ? ' is-on' : '') + '" data-area="' + a + '" style="--c:' + AREA_COLOR[a] + '" title="' + esc(areaHint(a, st.dim)) + '">' +
             '<span class="sqa-dot"></span>' + a + '</button>';
         }).join('');
     }
@@ -165,6 +175,12 @@
     function render() {
       q('[data-reset]').hidden = isDefault();
       el.querySelectorAll('[data-freq]').forEach(function (b) { b.classList.toggle('is-on', b.getAttribute('data-freq') === st.freq); });
+      el.querySelectorAll('[data-dim]').forEach(function (b) {
+        var d = b.getAttribute('data-dim');
+        b.classList.toggle('is-on', d === st.dim);
+        b.setAttribute('aria-pressed', d === st.dim ? 'true' : 'false');
+        b.disabled = d === 'origin' && !st.hasOrigin;
+      });
       renderAreas();
       if (st.loading || st.error) {
         q('[data-kpis]').innerHTML = '';
@@ -181,7 +197,8 @@
         var k = periodKey(r.date, st.freq);
         if (!(k in tot)) return;
         tot[k]++;
-        by[r.area][k] = (by[r.area][k] || 0) + 1;
+        var a = areaOf(r);
+        by[a][k] = (by[a][k] || 0) + 1;
       });
       var total = periods.reduce(function (s, k) { return s + tot[k]; }, 0);
       var ranking = areasOn().map(function (a) {
@@ -230,7 +247,7 @@
         '<th class="sqa-heat__tot">Total</th></tr></thead><tbody>' +
         ranking.map(function (p) {
           var c = AREA_COLOR[p.area];
-          return '<tr><th class="sqa-heat__name"><button type="button" data-area-row="' + p.area + '" title="' + esc(AREA_HINT[p.area]) + '">' +
+          return '<tr><th class="sqa-heat__name"><button type="button" data-area-row="' + p.area + '" title="' + esc(areaHint(p.area, st.dim)) + '">' +
               '<span class="sqa-badge" style="--c:' + c + '"></span>' + esc(p.area) + '</button></th>' +
             periods.map(function (k) {
               var v = by[p.area][k] || 0;
@@ -249,16 +266,16 @@
     /* ---------- Detalle ---------- */
     function detail(period, area) {
       var rows = rowsOn().filter(function (r) {
-        return (!period || periodKey(r.date, st.freq) === period) && (!area || r.area === area);
+        return (!period || periodKey(r.date, st.freq) === period) && (!area || areaOf(r) === area);
       });
       var who = area || (st.areas ? st.areas.join(' + ') : 'Todas las áreas');
       var when = period ? periodLabel(period, st.freq) : fmtDate(st.from) + ' – ' + fmtDate(st.to);
       drawerRows = rows;
-      drawerName = 'sqls_' + (area || 'todas') + '_' + (period || st.from + '_' + st.to);
+      drawerName = 'sqls_' + (area || 'todas') + '_' + (period || st.from + '_' + st.to) + '_por_' + st.dim;
       q('[data-d-title]').textContent = 'SQLs · ' + who + ' · ' + when;
-      q('[data-d-sub]').textContent = rows.length + ' SQL' + (rows.length === 1 ? '' : 's');
+      q('[data-d-sub]').textContent = rows.length + ' SQL' + (rows.length === 1 ? '' : 's') + ' · áreas por ' + DIM_NAME[st.dim];
       q('[data-d-body]').innerHTML = rows.length ? '<div class="sqa-dtable-wrap"><table class="sqa-dtable"><thead><tr>' +
-          '<th>Fecha</th><th>Área</th><th>Canal</th><th>Cliente</th><th>Contacto / Posición</th><th>Estado</th><th>Owner / AM</th>' +
+          '<th>Fecha</th><th>Área</th><th>Origin</th><th>Conversion Channel</th><th>Cliente</th><th>Contacto / Posición</th><th>Estado</th><th>Owner / AM</th>' +
         '</tr></thead><tbody>' + rows.map(function (r) {
           var what = esc(r.what || '—');
           if (r.opportunity_id && r.area === 'AM') {
@@ -269,7 +286,8 @@
             who = '<a href="account-details.html?id=' + encodeURIComponent(r.account_id) + '" target="_blank" rel="noopener">' + who + '</a>';
           }
           return '<tr><td>' + esc(fmtDate(r.date)) + '</td>' +
-            '<td><span class="sqa-badge" style="--c:' + AREA_COLOR[r.area] + '"></span>' + esc(r.area) + '</td>' +
+            '<td><span class="sqa-badge" style="--c:' + AREA_COLOR[areaOf(r)] + '"></span>' + esc(areaOf(r)) + '</td>' +
+            '<td>' + esc(r.origin || (r.area === 'AM' || !st.hasOrigin ? '—' : '(sin origin)')) + '</td>' +
             '<td>' + esc(r.channel || (r.area === 'AM' ? '—' : '(sin canal)')) + '</td>' +
             '<td>' + who + '</td><td>' + what + (r.model ? ' <span class="sqa-muted">· ' + esc(r.model) + '</span>' : '') + '</td>' +
             '<td>' + esc(r.stage || '—') + '</td><td>' + esc(r.owner || '—') + '</td></tr>';
@@ -284,12 +302,12 @@
       d.setAttribute('aria-hidden', 'true');
     }
     function downloadCsv() {
-      var cols = [['date', 'Fecha'], ['area', 'Área'], ['channel', 'Canal'], ['who', 'Cliente'],
+      var cols = [['date', 'Fecha'], ['area', 'Área'], ['origin', 'Origin'], ['channel', 'Conversion Channel'], ['who', 'Cliente'],
         ['what', 'Contacto / Posición'], ['model', 'Modelo'], ['stage', 'Estado'], ['owner', 'Owner / AM'],
         ['opportunity_id', 'Opportunity ID'], ['account_id', 'Account ID']];
       var cell = function (v) { v = v == null ? '' : String(v); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
       var csv = [cols.map(function (c) { return cell(c[1]); }).join(',')].concat(drawerRows.map(function (r) {
-        return cols.map(function (c) { return cell(r[c[0]]); }).join(',');
+        return cols.map(function (c) { return cell(c[0] === 'area' ? areaOf(r) : r[c[0]]); }).join(',');
       })).join('\n');
       var a = document.createElement('a');
       a.href = URL.createObjectURL(new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8' }));
@@ -305,7 +323,7 @@
     }
     function reset() {
       var reload = st.from !== DEF.from || st.to !== DEF.to;
-      st.freq = DEF.freq; st.areas = null; st.ytd = { from: DEF.from, to: DEF.to };
+      st.dim = 'channel'; st.freq = DEF.freq; st.areas = null; st.ytd = { from: DEF.from, to: DEF.to };
       setRange(DEF.from, DEF.to);
       try { localStorage.setItem(PREF, st.freq); } catch (e) {}
       if (reload) load(); else render();
@@ -315,6 +333,8 @@
       if (e.target.closest('[data-csv]')) return downloadCsv();
       if (e.target.closest('[data-drawer]')) return;
       if (e.target.closest('[data-reset]')) return reset();
+      var dm = e.target.closest('[data-dim]');
+      if (dm) { st.dim = dm.getAttribute('data-dim'); render(); return; }
       var f = e.target.closest('[data-freq]');
       if (f) {
         var nf = f.getAttribute('data-freq');

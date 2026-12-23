@@ -11,7 +11,9 @@ barra, la celda y el detalle salen de las mismas filas.
     Channel** de la cuenta (no del Origin): «Outbound…» = Sales, canales de marketing = MKT, el
     resto (Referral, Import, NA, Other, vacío) = Otros. (La 1ª versión leía Prospecting; la owner
     pidió la fuente del dashboard: Prospecting daba 239 SQLs en 2026 contra 217 de `account`.)
-    Si la cuenta tiene negocio en Prospecting, el canal y la SQL Date (desde el corte) salen del
+    Cada fila trae además `origin` y `area_origin` (misma `area_of()` aplicada al Origin): el
+    selector «Conversion Channel | Origin» del front elige cuál de las dos áreas usar.
+    Si la cuenta tiene negocio en Prospecting, el canal, el Origin y la SQL Date (desde el corte) salen del
     negocio, porque la cuenta guarda los del día en que se creó (ver `_sql_rows`).
   - AM: la regla de la card «New opportunities by AM» (`datasets/new_opps_am_detail.py`).
     Si cambia una de las dos reglas de origen, revisar ésta.
@@ -34,6 +36,7 @@ MKT_CHANNELS = (
 
 
 def area_of(channel) -> str:
+    """Área de un Conversion Channel o de un Origin (misma regla para los dos)."""
     c = (channel or "").strip().lower()
     if c.startswith("outbound"):
         return "Sales"
@@ -90,6 +93,8 @@ def _am_rows(cur, date_from: date, date_to: date) -> list:
             "model": r["opp_model"],
             "stage": r["stage"],
             "channel": "",
+            "origin": "",
+            "area_origin": "AM",
             "owner": names.get(r["am_email"], r["am_email"] or ""),
             "opportunity_id": r["opportunity_id"],
         })
@@ -104,6 +109,7 @@ def _sql_rows(cur, date_from: date, date_to: date) -> list:
     negocio de Prospecting, la cuenta queda vieja (caso The Type Founders, 2026-12-15: cuenta
     Website Organic / 3-dic, negocio Outbound / 9-dic). Por eso, si la cuenta tiene negocio:
       - canal = Conversion Channel del contacto del negocio, si no el del negocio, si no el de la cuenta;
+      - Origin = misma precedencia (contacto del negocio, negocio, `account.where_come_from`);
       - fecha = si el ancla de la cuenta es desde el corte, la mínima SQL Date (desde el corte) de
         sus negocios (misma regla que `_mkt_sql_anchor.py`). Antes del corte no cambia nada.
     """
@@ -134,13 +140,16 @@ def _sql_rows(cur, date_from: date, date_to: date) -> list:
                TRIM(CONCAT_WS(' ', NULLIF(f.name, ''), NULLIF(f.surname, '')))  AS contact,
                COALESCE(NULLIF(TRIM(f.mail), ''), '')                           AS email,
                COALESCE(pd.channel, NULLIF(TRIM(f.conversion_channel), ''))     AS channel,
+               COALESCE(pd.origin, NULLIF(TRIM(f.where_come_from), ''))        AS origin,
                COALESCE(NULLIF(TRIM(f.account_status), ''), '')                 AS stage,
                LOWER(NULLIF(TRIM(f.account_manager), ''))                       AS seller,
                f.sql_d
           FROM fixed f
           LEFT JOIN LATERAL (
               SELECT COALESCE(NULLIF(TRIM(ct.props->>'conversion_channel'), ''),
-                              NULLIF(TRIM(d.props->>'conversion_channel'), '')) AS channel
+                              NULLIF(TRIM(d.props->>'conversion_channel'), '')) AS channel,
+                     COALESCE(NULLIF(TRIM(ct.props->>'origin'), ''),
+                              NULLIF(TRIM(d.props->>'origin'), '')) AS origin
                 FROM prospect_deals d
                 LEFT JOIN LATERAL (
                     SELECT c.props FROM prospect_deal_contacts dc
@@ -169,6 +178,8 @@ def _sql_rows(cur, date_from: date, date_to: date) -> list:
             "model": "",
             "stage": r["stage"],
             "channel": r["channel"] or "",
+            "origin": r["origin"] or "",
+            "area_origin": area_of(r["origin"]),
             "owner": names.get(r["seller"], r["seller"] or ""),
             "account_id": r["account_id"],
         })

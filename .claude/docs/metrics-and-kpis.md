@@ -258,6 +258,10 @@ oculta en esa sub-pestaña todo lo demás del channel (pill Window, OKRs, seccio
   SQL Date (desde el corte) de sus negocios. Caso que lo destapó (2026-12-15): The Type Founders,
   cuenta Website Organic / 3-dic vs negocio Outbound / 9-dic. 7 cuentas de 2026 difieren; la tabla
   `account` sigue con el dato viejo para el resto de las cards (arreglo de raíz pendiente).
+- **Selector «Conversion Channel | Origin»** (2026-12-23): cambia con qué campo se reparten Sales /
+  MKT / Otros; el total no cambia y AM queda igual. El backend manda `area` (canal) y `area_origin`
+  (misma `area_of()` sobre el Origin: contacto del negocio › negocio › `account.where_come_from`) y el
+  front elige con `areaOf(r)`. Arranca siempre en Conversion Channel (no se guarda).
 - **AM** = regla de `new_opps_am_detail.py` (opps New de `am_history()`, sin internal ni Closed
   Lost, fecha `COALESCE(nda, close)`). Si cambia esa card o `_sql_anchor.py`, revisar ésta.
 - Frecuencias: Mensual / Semanal / Últimos 30 días (fija Desde = hoy−29 y barras por día; al

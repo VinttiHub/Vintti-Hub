@@ -41,6 +41,7 @@
   font-weight: 600; color: var(--sqa-ink-2); cursor: pointer;
 }
 .sqa-seg button.is-on { background: #fff; color: var(--sqa-violet); box-shadow: 0 1px 3px rgba(13, 18, 30, .1); }
+.sqa-seg button:disabled { opacity: .45; cursor: not-allowed; }
 .sqa-date { display: flex; flex-direction: column; gap: 3px; font-size: 11px; font-weight: 600; color: var(--sqa-ink-3); text-transform: uppercase; letter-spacing: .04em; }
 .sqa-date input {
   height: 34px; width: 150px; border: 1px solid var(--sqa-rule); border-radius: 10px; padding: 0 10px;
