@@ -1088,8 +1088,8 @@
     box.innerHTML = '<div class="pr-modal__card pr-bulkedit" role="dialog" aria-modal="true">' +
       "<h3>Nueva empresa</h3>" +
       inp("ncName", "Nombre de la empresa *", prefill.name) +
-      inp("ncWeb", "Sitio web", prefill.website, "empresa.com") +
-      inp("ncLi", "Página de LinkedIn", "", "https://www.linkedin.com/company/…") +
+      inp("ncWeb", "Sitio web * (o LinkedIn)", prefill.website, "empresa.com") +
+      inp("ncLi", "Página de LinkedIn * (o sitio web)", "", "https://www.linkedin.com/company/…") +
       inp("ncInd", "Industria", "") +
       '<label class="pr-filter"><span class="pr-filter__label">Size</span><select class="pr-filter__input" id="ncSize"><option value="">—</option>' +
         (O.sizes || []).map(function (x) { return '<option value="' + esc(x) + '">' + esc(x) + "</option>"; }).join("") + "</select></label>" +
@@ -1131,6 +1131,7 @@
         else if (el.closest(".is-required")) miss.push(el.closest("label").querySelector(".pr-filter__label").textContent.replace(" *", ""));
       });
       if (!body.name) return err("Poné el nombre de la empresa.");
+      if (!body.website && !body.linkedin_url) return err("Poné el sitio web o la página de LinkedIn: sin uno de los dos no se puede saber si la empresa ya existe.");
       if (miss.length) return err("Obligatorio: " + esc(miss.join(", ")) + ".");
       running = true;
       b.disabled = true;
@@ -1148,7 +1149,8 @@
         b.innerHTML = '<i class="fa-solid fa-plus"></i> Crear empresa';
         var ex = e2.existing || (e2.data && e2.data.existing);
         if (ex) {
-          err("Ya existe <strong>" + esc(ex.name) + "</strong> (" + esc(ex.domain || "") + "). " +
+          err("Ya existe <strong>" + esc(ex.name) + "</strong>" + (ex.domain ? " (" + esc(ex.domain) + ")" : "") +
+            (ex.why ? ": tiene " + esc(ex.why) : "") + ". " +
             '<button type="button" class="pr-wf-link" data-nc-use="' + ex.id + '" data-name="' + esc(ex.name) + '">Usar esta</button> · ' +
             '<a href="prospecting-company.html?id=' + ex.id + '" target="_blank" rel="noopener">Abrir</a>');
         } else {

@@ -37,6 +37,7 @@ from prospecting.hubspot_companies import (
     _enc,
     _read_watermark,
     _write_state,
+    ensure_companies,
 )
 from utils.hubspot import HubSpotClient
 
@@ -498,7 +499,7 @@ def sync(conn, client: HubSpotClient | None = None, *, dry_run: bool = False, ma
                     for did, lst in client.batch_associations("deals", kind, ids).items():
                         assoc[(kind, did)] = lst
             items = build_items(cur, recs, mapping, assoc, notes, stats)
-            _sync_page(cur, items, dry_run, stats, sample, errors)
+            _sync_page(cur, items, dry_run, stats, sample, errors, client)
             processed += len(results)
             page_ts = max((_dt((r.get("properties") or {}).get("hs_lastmodifieddate")) for r in results
                            if (r.get("properties") or {}).get("hs_lastmodifieddate")), default=None)
@@ -553,10 +554,26 @@ def sync(conn, client: HubSpotClient | None = None, *, dry_run: bool = False, ma
             conn.rollback()
 
 
-def _sync_page(cur, items: list[dict], dry_run: bool, stats: Counter, sample: list, errors: list) -> None:
+def _missing_companies(items: list[dict]) -> list[str]:
+    """Id de HubSpot de la empresa (la principal) de los negocios que en el Hub no tienen ninguna."""
+    out = []
+    for it in items:
+        ex = it["existing"]
+        if it["company_id"] is None and it["companies"] \
+                and (ex is None or (ex.get("company_id") is None and not ex.get("is_dummy"))):
+            out.append(sorted(it["companies"], key=lambda a: not a[1])[0][0])
+    return out
+
+
+def _sync_page(cur, items: list[dict], dry_run: bool, stats: Counter, sample: list, errors: list,
+               client: HubSpotClient | None = None) -> None:
     if not items:
         return
     resolve_links(cur, items)
+    missing = _missing_companies(items) if client is not None and not dry_run else []
+    if missing:
+        ensure_companies(cur, client, missing, stats, errors)
+        resolve_links(cur, items)
     used: set = set()  # un negocio del Hub se adopta una sola vez por página
     for it in items:
         cur.execute("SAVEPOINT hs_deal")

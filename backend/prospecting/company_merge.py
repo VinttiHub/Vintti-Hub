@@ -3,8 +3,9 @@
 Por qué había: Clay, el alta manual y el CSV frenan por dominio, pero HubSpot cruza por SU id:
 dos empresas de HubSpot con el mismo dominio entraban como dos filas del Hub (822 dominios).
 
-`same_company()` es la única definición de «la misma empresa». La usan la lista de duplicados,
-la limpieza masiva y el sync / importación de HubSpot (que ya no crea la segunda).
+**Toda alta de empresa pasa por `Finder`** (2026-12-23, pedido de la owner): Clay, alta manual, CSV
+y lo que llega de HubSpot. `door_match()` dice cuándo la que llega ya está; `same_company()`, más
+estricta, cuándo dos que YA están se pueden fusionar solas.
 
 La fusión no dispara workflows y nunca toca HubSpot: el id de la que se va queda en
 `prospect_deleted_records.merged_into`, así los syncs lo traducen a la que quedó.
@@ -15,6 +16,7 @@ import logging
 import re
 import time
 import unicodedata
+import zlib
 
 from psycopg2.extras import Json
 
@@ -31,6 +33,10 @@ SHARED_DOMAINS = {
 }
 _SUFFIXES = {"inc", "incorporated", "llc", "llp", "ltd", "limited", "co", "corp", "corporation", "company", "pc",
              "plc", "pllc", "lp", "the", "and", "group"}
+# Nombres / páginas que usan muchas empresas distintas: no prueban nada.
+_GENERIC = {"confidential", "confidentialcompany", "confidentialcareers", "stealth", "stealthstartup",
+            "stealthmode", "stealthmodestartup", "stealthstartupcompany", "selfemployed", "freelance", "freelancer",
+            "unknown", "none", "na", "test", "privatecompany"}
 MIN_CONTAINED = 5  # largo mínimo del nombre corto para que «uno contenido en el otro» valga
 
 # Lo que trabaja el BDR es de cada fila: nunca se copia de la que se va.
@@ -54,17 +60,63 @@ def is_shared(domain) -> bool:
     return domain in SHARED_DOMAINS or domain in FREE_EMAIL_DOMAINS
 
 
+def is_generic(value) -> bool:
+    return re.sub(r"[^a-z0-9]", "", str(value or "").lower()) in _GENERIC
+
+
+def linkedin_key(c: dict) -> str | None:
+    """`company/<slug>`, o None si no hay o es una página genérica («Confidential»)."""
+    k = store.normalize_linkedin_company(c.get("linkedin_url"))
+    return None if not k or is_generic(k.split("/", 1)[1]) else k
+
+
+def _own_domain(c: dict) -> str | None:
+    """El dominio, si es de ella: un linktr.ee cuenta como no tener sitio."""
+    d = c.get("domain") or None
+    return None if d is None or is_shared(d) else d
+
+
+def _same_name(a: dict, b: dict) -> bool:
+    na = norm_name(a.get("name"))
+    return bool(na) and na == norm_name(b.get("name")) and not is_generic(na)
+
+
+def _same_linkedin(a: dict, b: dict) -> bool:
+    """Mismo LinkedIn, y coincide el nombre o a alguna le falta el sitio (decisión de la owner)."""
+    k = linkedin_key(a)
+    return bool(k) and k == linkedin_key(b) and (
+        _same_name(a, b) or not _own_domain(a) or not _own_domain(b))
+
+
+def _no_data(c: dict) -> bool:
+    return not c.get("domain") and not store.normalize_linkedin_company(c.get("linkedin_url"))
+
+
+def door_match(new: dict, row: dict) -> str | None:
+    """¿La que llega es ésta que ya está? Devuelve por qué («site» / «linkedin» / «name») o None."""
+    dom = new.get("domain")
+    if dom and dom == row.get("domain") and (not is_shared(dom) or same_company(new, row)):
+        return "site"
+    if _same_linkedin(new, row):
+        return "linkedin"
+    if _no_data(new) and _no_data(row) and _same_name(new, row):
+        return "name"
+    return None
+
+
 def same_company(a: dict, b: dict) -> bool:
-    """Mismo dominio Y (mismo LinkedIn, o el mismo nombre / uno contenido en el otro).
-    En un dominio compartido (linktr.ee) el nombre contenido no alcanza: tiene que ser igual."""
+    """Seguro que son la misma: mismo dominio Y (mismo LinkedIn, o el mismo nombre / uno contenido
+    en el otro); o mismo LinkedIn (ver `_same_linkedin`); o el mismo nombre y ninguna tiene sitio
+    ni LinkedIn. En un dominio compartido (linktr.ee) el nombre tiene que ser igual."""
+    if _same_linkedin(a, b) or (_no_data(a) and _no_data(b) and _same_name(a, b)):
+        return True
     dom = a.get("domain")
     if not dom or dom != b.get("domain"):
         return False
-    la, lb = store.normalize_linkedin_company(a.get("linkedin_url")), store.normalize_linkedin_company(b.get("linkedin_url"))
-    if la and la == lb:
+    if linkedin_key(a) and linkedin_key(a) == linkedin_key(b):
         return True
     na, nb = norm_name(a.get("name")), norm_name(b.get("name"))
-    if not na or not nb:
+    if not na or not nb or is_generic(na) or is_generic(nb):
         return False
     if na == nb:
         return True
@@ -115,6 +167,7 @@ class _Union:
         return list(out.values())
 
 
+_NO_DATA_SQL = f"(domain IS NULL OR domain = '') AND {store.LINKEDIN_KEY_SQL} IS NULL"
 _COLS = ", ".join(["id", "domain", "prospecting_status", "prospecting_owner_email", "prospecting_start_date",
                    "week_label", "created_at", "is_dummy"] + list(CLAY_FIELDS))
 
@@ -142,25 +195,19 @@ def duplicate_groups(cur, review: bool = True) -> list[dict]:
 
     kind: `decide` (2+ activas), `auto` (la limpieza masiva) o `review` (sólo comparten dominio o
     LinkedIn: puede ser otra empresa; en éstos va una fila por empresa ya agrupada).
-    `review=False` (el contador del botón) saltea esos: el LinkedIn obliga a leer toda la tabla."""
+    `review=False` saltea esos últimos."""
     # Primero los dominios repetidos (sale del índice) y después sus filas: en una sola consulta
     # Postgres elige leer la tabla entera (~540 MB).
     cur.execute("SELECT domain FROM prospect_companies WHERE domain <> '' GROUP BY domain HAVING COUNT(*) > 1")
     doms = [r["domain"] for r in cur.fetchall()]
     cur.execute("SELECT id FROM prospect_companies WHERE domain = ANY(%s) AND NOT is_dummy", (doms,))
     ids = {r["id"] for r in cur.fetchall()}
-    if review:
-        cur.execute(
-            """
-            SELECT ARRAY_AGG(id) AS ids FROM prospect_companies
-             WHERE NOT is_dummy AND linkedin_url IS NOT NULL
-             GROUP BY lower(substring(linkedin_url from '/((?:company|school|showcase)/[^/?#]+)'))
-            HAVING COUNT(*) > 1
-               AND lower(substring(linkedin_url from '/((?:company|school|showcase)/[^/?#]+)')) IS NOT NULL
-            """
-        )
-        for r in cur.fetchall():
-            ids.update(r["ids"])
+    cur.execute(f"SELECT ARRAY_AGG(id) AS ids FROM prospect_companies WHERE NOT is_dummy "
+                f"GROUP BY {store.LINKEDIN_KEY_SQL} HAVING COUNT(*) > 1 AND {store.LINKEDIN_KEY_SQL} IS NOT NULL")
+    for r in cur.fetchall():
+        ids.update(r["ids"])
+    cur.execute(f"SELECT id FROM prospect_companies WHERE {_NO_DATA_SQL} AND NOT is_dummy")
+    ids.update(r["id"] for r in cur.fetchall())
     ids = sorted(ids)
     if not ids:
         return []
@@ -170,12 +217,15 @@ def duplicate_groups(cur, review: bool = True) -> list[dict]:
     apart = {(r["a_id"], r["b_id"]) for r in cur.fetchall()}
     by_dom: dict = {}
     by_li: dict = {}
+    by_name: dict = {}
     for i, r in rows.items():
         if r["domain"]:
             by_dom.setdefault(r["domain"], []).append(i)
-        li = store.normalize_linkedin_company(r["linkedin_url"])
+        li = linkedin_key(r)
         if li:
             by_li.setdefault(li, []).append(i)
+        if _no_data(r):
+            by_name.setdefault(norm_name(r["name"]), []).append(i)
 
     def pairs(members):
         for n, a in enumerate(members):
@@ -192,9 +242,13 @@ def duplicate_groups(cur, review: bool = True) -> list[dict]:
                 weak.join(a, b)
             elif not shared:
                 weak.join(a, b)
-    for members in by_li.values():
+    for members in list(by_li.values()) + list(by_name.values()):
         for a, b in pairs(members):
-            weak.join(a, b)
+            if same_company(rows[a], rows[b]):
+                safe.join(a, b)
+                weak.join(a, b)
+            elif linkedin_key(rows[a]):
+                weak.join(a, b)
 
     out = []
     for g in safe.groups(ids):
@@ -414,7 +468,7 @@ def _still_auto(cur, ids: list[int], rows: list[dict]) -> bool:
     cur.execute("SELECT 1 FROM prospect_company_not_dup WHERE a_id = ANY(%s) AND b_id = ANY(%s) LIMIT 1", (ids, ids))
     if cur.fetchone():
         return False
-    others = by_domain(cur, [rows[0]["domain"]]).get(rows[0]["domain"], [])
+    others = Finder(cur, rows, lock=False).rows
     return not any(o["id"] not in ids and is_active(o) and same_company(o, r) for o in others for r in rows)
 
 
@@ -457,21 +511,121 @@ def merged_by_clay(cur, clay_record_id) -> dict | None:
     return cur.fetchone()
 
 
-def by_domain(cur, domains: list) -> dict:
-    """{dominio: [empresas reales]} para `find_same`."""
-    out: dict = {}
-    if domains:
-        cur.execute("SELECT id, name, domain, linkedin_url, prospecting_status FROM prospect_companies "
-                    "WHERE domain = ANY(%s) AND NOT is_dummy ORDER BY id", (sorted(set(domains)),))
-        for r in cur.fetchall():
-            out.setdefault(r["domain"], []).append(dict(r))
-    return out
+# --------------------------------------------------------------------------- #
+# La puerta: ¿la que llega ya está?
+# --------------------------------------------------------------------------- #
+LOCK_SPACE = 72026
 
 
-def find_same(company: dict, candidates: list) -> dict | None:
-    """La que ya está en el Hub y es la misma empresa (primero la activa, después la más vieja)."""
-    hits = [c for c in candidates or [] if same_company(company, c)]
-    return min(hits, key=lambda c: (not is_active(c), c["id"])) if hits else None
+def lock_keys(cur, datas: list) -> None:
+    """Dos llegadas simultáneas de la misma empresa se resuelven de a una: la segunda espera a que
+    la primera termine y ya la encuentra. Se sueltan solos con el COMMIT / ROLLBACK. Siempre en el
+    mismo orden, para que dos lotes cruzados no se tranquen."""
+    keys = set()
+    for d in datas:
+        if d.get("domain"):
+            keys.add("d:" + d["domain"])
+        if linkedin_key(d):
+            keys.add("l:" + linkedin_key(d))
+        if _no_data(d):
+            keys.add("n:" + norm_name(d.get("name")))
+    nums = sorted({zlib.crc32(k.encode()) - 2 ** 31 for k in keys})
+    if nums:
+        cur.execute("SELECT pg_advisory_xact_lock(%s, k) FROM unnest(%s::int[]) WITH ORDINALITY AS t(k, n) ORDER BY n",
+                    (LOCK_SPACE, nums))
+        cur.fetchall()
+
+
+class Finder:
+    """Busca en el Hub las empresas que llegan (`datas`: dicts con name, website o domain, y
+    linkedin_url). Una sola lectura para todo el lote:
+
+        finder = Finder(cur, [data])
+        hit, why = finder.find(data)   # (fila, «site» / «linkedin» / «name») o (None, None)
+
+    Con varias, gana la activa y después la más vieja. `add()` suma una recién creada."""
+
+    def __init__(self, cur, datas: list, is_dummy: bool = False, lock: bool = True):
+        datas = [_keys_of(d) for d in datas]
+        if lock:
+            lock_keys(cur, datas)
+        doms = sorted({d["domain"] for d in datas if d["domain"]})
+        lis = sorted({linkedin_key(d) for d in datas} - {None})
+        conds, params = [], []
+        if doms:
+            conds.append("domain = ANY(%s)")
+            params.append(doms)
+        if lis:
+            conds.append(f"{store.LINKEDIN_KEY_SQL} = ANY(%s)")
+            params.append(lis)
+        if any(_no_data(d) for d in datas):
+            conds.append(f"({_NO_DATA_SQL})")
+        self.rows: list = []
+        self._by: dict = {}
+        self._merged: dict = {}
+        cols = ("id, name, domain, linkedin_url, prospecting_status, prospecting_owner_email, "
+                "hubspot_company_id, clay_record_id")
+        if conds:
+            cur.execute(f"SELECT {cols} FROM prospect_companies WHERE is_dummy = %s AND ({' OR '.join(conds)}) "
+                        "ORDER BY id", [bool(is_dummy)] + params)
+            for r in cur.fetchall():
+                self.add(dict(r))
+        own = [d for d in doms if not is_shared(d)]
+        if own and not is_dummy:
+            # El sitio de una que se fusionó en otra con distinto sitio sigue siendo de la que quedó.
+            cur.execute(
+                f"""
+                SELECT r.snapshot->'row'->>'domain' AS old_domain, {', '.join('c.' + x for x in cols.split(', '))}
+                  FROM prospect_deleted_records r JOIN prospect_companies c ON c.id = r.merged_into
+                 WHERE r.object = 'company' AND r.snapshot->'row'->>'domain' = ANY(%s) ORDER BY r.id
+                """,
+                (own,),
+            )
+            for r in cur.fetchall():
+                r = dict(r)
+                self._merged[r.pop("old_domain")] = r
+
+    def add(self, row: dict) -> None:
+        self.rows.append(row)
+        for k in self._index(row):
+            self._by.setdefault(k, []).append(row)
+
+    def merged_into(self, domain: str):
+        """Id de la empresa en la que se fusionó la dueña de ese sitio, o None."""
+        return (self._merged.get(domain) or {}).get("id")
+
+    @staticmethod
+    def _index(c: dict) -> list:
+        out = []
+        if c.get("domain"):
+            out.append(("d", c["domain"]))
+        if linkedin_key(c):
+            out.append(("l", linkedin_key(c)))
+        if _no_data(c):
+            out.append(("n", norm_name(c.get("name"))))
+        return out
+
+    def find(self, data: dict) -> tuple:
+        d = _keys_of(data)
+        hits: dict = {}
+        for k in self._index(d):
+            for r in self._by.get(k, []):
+                why = door_match(d, r)
+                if why and id(r) not in hits:
+                    hits[id(r)] = (r, why)
+        if hits:
+            # Primero por sitio, que es lo más firme; después la activa; después la más vieja.
+            return min(hits.values(), key=lambda h: (h[1] != "site", not is_active(h[0]), h[0]["id"] or 0))
+        old = self._merged.get(d["domain"])
+        return (old, "site") if old else (None, None)
+
+
+WHY = {"site": "el mismo sitio web", "linkedin": "el mismo LinkedIn", "name": "el mismo nombre"}
+
+
+def _keys_of(d: dict) -> dict:
+    dom = d.get("domain") or store.normalize_domain(d.get("website"))
+    return {"name": d.get("name"), "domain": dom, "linkedin_url": d.get("linkedin_url")}
 
 
 def alias_hubspot(cur, hubspot_id, name, keep: dict, source: str) -> None:

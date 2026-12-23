@@ -1,5 +1,9 @@
 name: Prospecting HubSpot sync
 
+# Desde el 2026-12-23 sólo CONTACTOS y NEGOCIOS: el sync de empresas se apagó (decisión de la
+# owner: creaba repetidas). La empresa de un contacto o negocio que no tenga ninguna la crea ese
+# mismo paso (hubspot_companies.ensure_companies). Lo de abajo sobre empresas es historia.
+#
 # Empresas de HubSpot -> Prospecting, SÓLO en esa dirección (decisión de la owner,
 # 2026-11-04): mientras los BDRs sigan trabajando en HubSpot, lo que cambian allá
 # (owner, status, semana, empresas nuevas) llega al Hub. Incremental por
@@ -28,28 +32,6 @@ jobs:
   sync:
     runs-on: ubuntu-latest
     steps:
-      - name: Sincronizar empresas
-        run: |
-          set -uo pipefail
-          code=$(curl -sS -o sync.json -w "%{http_code}" -X POST \
-            --retry 3 --retry-delay 15 \
-            -H "Content-Type: application/json" \
-            -H "X-Audit-Token: ${{ secrets.DASHBOARD_AUDIT_TOKEN }}" \
-            -d "{}" \
-            "https://7m6mw95m8y.us-east-2.awsapprunner.com/prospecting/hubspot/sync")
-          cat sync.json; echo
-          if [ "$code" = "409" ]; then
-            echo "::notice::Otra corrida del sync está en curso; la próxima sigue."
-            exit 0
-          fi
-          if [ "$code" != "200" ]; then
-            echo "::error::El sync devolvió HTTP $code"
-            exit 1
-          fi
-          if grep -q '"errores"' sync.json; then
-            echo "::warning::Algunas empresas no se pudieron sincronizar (ver errors en el reporte)."
-          fi
-
       - name: Sincronizar contactos
         if: always()
         run: |

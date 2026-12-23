@@ -94,6 +94,7 @@ antes de tocar un módulo, leé su doc. Si cambiás una regla, actualizá el doc
 - Corte de HubSpot: cuando la owner diga «prendé el interruptor», seguir la checklist de `hubspot.md`.
 
 **Prospecting** (`prospecting.md`, `prospecting-workflows.md`)
+- **Toda alta de empresa pasa por `company_merge.Finder`** (nunca un INSERT directo): es lo que evita duplicadas. El sync de empresas HubSpot → Hub está apagado (2026-12-23).
 - Condiciones: `rules.py` compila a SQL y evalúa en Python. **Las dos tienen que dar lo mismo** (test de paridad).
 - `properties.refresh()` reconstruye en el lugar `FIELDS`, `CONTACT_FIELDS`, `DEAL_FIELDS`…: no copiarlos a otra estructura al importar.
 - `engine.BatchCursor` difiere escrituras: si leés el resultado de una, ponele `RETURNING`.

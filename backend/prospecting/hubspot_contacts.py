@@ -34,6 +34,7 @@ from prospecting.hubspot_companies import (
     _read_watermark,
     _start_from,
     _write_state,
+    ensure_companies,
 )
 from prospecting.rules import has_conditions
 from utils.hubspot import HubSpotClient
@@ -571,7 +572,7 @@ def sync(conn, client: HubSpotClient | None = None, *, dry_run: bool = False,
             seen_ids.update(str(r["id"]) for r in results)
             assoc = client.contact_company_associations([r["id"] for r in recs]) if recs else {}
             items = build_items(recs, mapping, assoc, notes)
-            _sync_page(cur, items, dry_run, stats, sample, errors)
+            _sync_page(cur, items, dry_run, stats, sample, errors, client)
             if not dry_run and mapping.fallback_people:
                 store.remember_people(cur, mapping.fallback_people, "hubspot")
             processed += len(results)
@@ -614,12 +615,28 @@ def sync(conn, client: HubSpotClient | None = None, *, dry_run: bool = False,
             conn.rollback()
 
 
-def _sync_page(cur, items: list[dict], dry_run: bool, stats: Counter, sample: list, errors: list) -> None:
+def _missing_companies(items: list[dict]) -> list[str]:
+    """Id de HubSpot de la empresa (la principal) de los contactos que en el Hub no tienen ninguna."""
+    out = []
+    for it in items:
+        ex = it["existing"]
+        if it["company_id"] is None and it["assoc"] and not it.get("email_taken_by") \
+                and (ex is None or (ex.get("company_id") is None and not ex.get("is_dummy"))):
+            out.append(sorted(it["assoc"], key=lambda a: not a[1])[0][0])
+    return out
+
+
+def _sync_page(cur, items: list[dict], dry_run: bool, stats: Counter, sample: list, errors: list,
+               client: HubSpotClient | None = None) -> None:
     if not items:
         return
     resolve_companies(cur, items)
     find_existing(cur, items)
     items = drop_deleted(cur, items, stats)
+    missing = _missing_companies(items) if client is not None and not dry_run else []
+    if missing:
+        ensure_companies(cur, client, missing, stats, errors)
+        resolve_companies(cur, items)
     now = engine.utcnow()
     companies: set[int] = set()
     orphans: set[int] = set()

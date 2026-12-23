@@ -19,6 +19,7 @@ from __future__ import annotations
 import random
 import re
 import unicodedata
+import unicodedata
 from datetime import date, datetime, timedelta
 
 from psycopg2.extras import Json
@@ -188,6 +189,11 @@ def ensure_schema(cur) -> None:
         "CREATE INDEX IF NOT EXISTS ix_prospect_companies_hubspot ON prospect_companies (hubspot_company_id) "
         "WHERE hubspot_company_id IS NOT NULL"
     )
+    # Para encontrar una empresa por su LinkedIn en cada alta (company_merge.Finder, 2026-12-23). En
+    # producción lo crea antes scripts/create_company_dedupe_index.py, sin bloquear la tabla.
+    cur.execute("SELECT to_regclass('ix_prospect_companies_linkedin') AS i")
+    if cur.fetchone()["i"] is None:
+        cur.execute(f"CREATE INDEX IF NOT EXISTS ix_prospect_companies_linkedin ON prospect_companies (({LINKEDIN_KEY_SQL}))")
     # Tier y Remote? (2026-11-03): los mandaba Clay a HubSpot y no tenían dónde caer.
     cur.execute("ALTER TABLE prospect_companies ADD COLUMN IF NOT EXISTS tier TEXT")
     cur.execute("ALTER TABLE prospect_companies ADD COLUMN IF NOT EXISTS remote_jobs TEXT")
@@ -747,15 +753,23 @@ _ALIAS_TO_COL = {alias: col for col, aliases in _ALIASES.items() for alias in al
 
 
 def normalize_domain(website: str | None) -> str | None:
+    """El sitio sin esquema, www, ruta, puerto ni adornos invisibles. Lo que no puede ser un sitio
+    («aa», «www.») → None: comparar por eso juntaría empresas distintas."""
     if not website:
         return None
-    d = str(website).strip().lower()
-    d = re.sub(r"^[a-z]+://", "", d)
-    d = d.split("/")[0].split("?")[0].split("#")[0]
+    d = unicodedata.normalize("NFKC", str(website))
+    d = "".join(ch for ch in d if unicodedata.category(ch) != "Cf").strip().lower().replace("\\", "/")
+    d = re.sub(r"^[a-z]+:/+", "", d)
+    d = re.split(r"[/?#\s,;]", d, maxsplit=1)[0].rpartition("@")[2]
+    d = d.split(":")[0].strip(".")
     if d.startswith("www."):
         d = d[4:]
-    return d or None
+    return d if "." in d else None
 
+
+# La misma clave que normalize_linkedin_company, en SQL. Tiene índice con ESTA expresión
+# (ix_prospect_companies_linkedin): si cambia una letra, cada búsqueda lee la tabla entera.
+LINKEDIN_KEY_SQL = "lower(substring(linkedin_url from '/((?:company|school|showcase)/[^/?#]+)'))"
 
 _LI_COMPANY_RE = re.compile(r"linkedin\.com/((?:company|school|showcase)/[^/?#\s]+)", re.I)
 
@@ -880,7 +894,7 @@ RECYCLE_OVERWRITE_FIELDS = ("prospecting_owner_email", "week_label")
 def upsert_from_clay(cur, payload: dict, is_dummy: bool = False, recycle: bool = False) -> dict:
     """Crea o actualiza una empresa con lo que manda Clay.
 
-    Match por `clay_record_id`; si no viene o no matchea, por dominio. Los campos
+    Match por `clay_record_id`; si no, company_merge.Finder (sitio, LinkedIn, nombre). Los campos
     de enriquecimiento (CLAY_FIELDS) se actualizan siempre que Clay mande un valor;
     los que trabaja el BDR (BDR_FIELDS) sólo se rellenan si están vacíos: un
     re-envío de Clay nunca deshace lo que hizo una persona o un workflow.
@@ -901,6 +915,8 @@ def upsert_from_clay(cur, payload: dict, is_dummy: bool = False, recycle: bool =
     # mismo dominio, ni al revés. El clay_record_id es único en toda la tabla, así
     # que si la misma fila de Clay ya entró del otro lado se rechaza en vez de
     # convertirla.
+    from prospecting import company_merge
+    finder = company_merge.Finder(cur, [data], is_dummy=is_dummy)  # traba primero, busca después
     existing = None
     if clay_id:
         cur.execute("SELECT * FROM prospect_companies WHERE clay_record_id = %s", (clay_id,))
@@ -911,16 +927,26 @@ def upsert_from_clay(cur, payload: dict, is_dummy: bool = False, recycle: bool =
                 if existing.get("is_dummy") else
                 "Esa fila de Clay ya existe como empresa real: no se puede mandar como prueba (is_dummy)."
             )
-    if existing is None and domain:
-        cur.execute(
-            "SELECT * FROM prospect_companies WHERE domain = %s AND is_dummy = %s ORDER BY id LIMIT 1",
-            (domain, bool(is_dummy)),
-        )
-        existing = cur.fetchone()
     if existing is None and clay_id and not is_dummy:
         # Esa fila de Clay se fusionó en otra empresa: se actualiza la que quedó.
-        from prospecting import company_merge
         existing = company_merge.merged_by_clay(cur, clay_id)
+        if existing is not None and existing.get("domain"):
+            data.pop("website", None)  # manda el sitio de la que quedó
+            domain = None
+    elif existing is not None and existing.get("domain") and (
+            not domain or finder.merged_into(domain) == existing["id"]):
+        # Sin un sitio válido, o con el de una empresa que se fusionó en ésta (la que queda hereda
+        # el id de Clay): sigue el suyo.
+        data.pop("website", None)
+        domain = None
+    if existing is None:
+        hit, why = finder.find(data)
+        if hit is not None:
+            cur.execute("SELECT * FROM prospect_companies WHERE id = %s", (hit["id"],))
+            existing = cur.fetchone()
+            if why == "linkedin" and existing["domain"] and not company_merge.is_shared(existing["domain"]):
+                data.pop("website", None)  # es ella, con otro sitio: queda el que ya tenía
+                domain = None
 
     if existing is None and not is_dummy and is_deleted(cur, "company", clay_record_id=clay_id, domain=domain):
         raise ValueError("Esta empresa se eliminó en el Hub: no se vuelve a crear. "
@@ -975,7 +1001,7 @@ def upsert_from_clay(cur, payload: dict, is_dummy: bool = False, recycle: bool =
     if clay_id and not existing.get("clay_record_id"):
         sets.append("clay_record_id = %s")
         vals.append(clay_id)
-    if domain and not existing.get("domain"):
+    if domain and domain != existing.get("domain"):
         sets.append("domain = %s")
         vals.append(domain)
     sets.append("raw_payload = %s")
@@ -1033,7 +1059,7 @@ MANUAL_COMPANY_FIELDS = ("name", "website", "linkedin_url", "industry", "size", 
 
 
 class CompanyExists(LookupError):
-    """Ya hay una empresa real con ese dominio: la ruta responde 409 con ella."""
+    """Ya está en el Hub (company_merge.door_match): la ruta responde 409 con ella."""
 
     def __init__(self, existing: dict):
         super().__init__("exists")
@@ -1043,7 +1069,7 @@ class CompanyExists(LookupError):
 def create_company(cur, data: dict, actor: str | None) -> dict:
     """Alta manual (botón «Nueva empresa» y «Crear empresa» del panel del contacto).
 
-    Freno por dominio contra las empresas reales (no se duplica lo de Clay / HubSpot). La
+    Freno por sitio web y LinkedIn (company_merge.Finder); sin ninguno de los dos no se crea. La
     lista de borrados NO frena: lo decide una persona. Cada campo con valor queda como
     cambio desde vacío (igual que Clay), así «cambia una propiedad» / «actualizado hoy»
     la ven y el owner dispara el workflow 2. Devuelve la fila con `_changes`."""
@@ -1069,12 +1095,14 @@ def create_company(cur, data: dict, actor: str | None) -> dict:
     if owner and owner not in {b["email"] for b in list_bdrs(cur)}:
         raise ValueError("El Prospecting Owner tiene que ser un BDR activo.")
     domain = normalize_domain(vals.get("website"))
-    if domain:
-        cur.execute("SELECT id, name, domain FROM prospect_companies WHERE domain = %s AND NOT is_dummy ORDER BY id LIMIT 1",
-                    (domain,))
-        hit = cur.fetchone()
-        if hit:
-            raise CompanyExists(dict(hit))
+    if not domain and not normalize_linkedin_company(vals.get("linkedin_url")):
+        raise ValueError("Poné el sitio web o la página de LinkedIn de la empresa (linkedin.com/company/…): "
+                         "sin uno de los dos no se puede saber si ya existe.")
+    from prospecting import company_merge
+    hit, why = company_merge.Finder(cur, [vals]).find(vals)
+    if hit:
+        raise CompanyExists({**{k: hit.get(k) for k in ("id", "name", "domain", "prospecting_status",
+                                                        "prospecting_owner_email")}, "why": company_merge.WHY[why]})
     cols = list(vals) + ["domain", "is_dummy", "props"]
     params = list(vals.values()) + [domain, False, Json(props)]
     cur.execute(
@@ -1129,6 +1157,10 @@ def update_company(cur, company_id: int, patch: dict, actor: str, source: str = 
             changes.append((col, row.get(col), v))
     if not changes:
         return {**dict(row), "_changes": []}
+    site = next((c for c in changes if c[0] == "website"), None)
+    if site:  # el dominio con el que se detectan duplicadas sigue al sitio
+        sets.append("domain = %s")
+        vals.append(normalize_domain(site[2]))
     if any(c[0] in new_props or c[0] in (row.get("props") or {}) for c in changes):
         sets.append("props = %s")
         vals.append(Json(new_props))

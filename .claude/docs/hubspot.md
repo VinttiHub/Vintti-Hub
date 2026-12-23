@@ -603,7 +603,7 @@ Cuando la owner diga **«prendé el interruptor» / «apagamos HubSpot»**, hace
 1. `deal_to_hub.HUB_IS_SOURCE = True` (desde 2026-11-25 ya no frena nada en `applies()`: los
    negocios importados ya crean desde el Hub; queda como marca del corte).
 2. **Apagar los crons de HubSpot**: en `hub-cron-chain.yml` (desde 2026-12-02 corren ahí, no con
-   `schedule` propio) comentar las líneas `due hs_sync` (empresas, contactos, negocios) y `due opp_sync`
+   `schedule` propio) comentar las líneas `due hs_sync` (contactos, negocios; empresas ya apagado desde 2026-12-23) y `due opp_sync`
    (deals → opps, y el push del hub). Si queda
    prendido el de opps, crea opps duplicadas de deals que ya no se mueven.
 3. **Cron nuevo sin HubSpot** (función + línea `due` en `hub-cron-chain.yml`) que corra `deals.reflect(cur, values=True)` cada 30 min: hoy esa
@@ -801,6 +801,9 @@ por el corte de 120 s de App Runner; 1000 en seco tardan ~8 s), **prendido el 20
 - Prospecting Owner HubSpot es de tipo OWNER (guarda owner id): email del BDR → owner por email o
   por nombre (`_OwnerIds`). Sin owner en HubSpot (p. ej. paula@) → `rechazados`.
 - Owner vacío en el Hub no borra el de HubSpot (contado en el resumen: 281 en la primera tanda).
+- **Desde 2026-12-23 el sync entrante de empresas está apagado**: `moved()` devuelve vacío (nadie va a traer el
+  cambio), así que lo que se edite en la empresa en HubSpot lo pisa el Hub en `HUB_WINS`.
+- En dominios compartidos (`linktr.ee`) sólo ata si además se llama igual; un id ya fusionado cuenta como ocupado.
 - Sin id: busca por dominio (search `domain IN`); libre → ata; de otra empresa del Hub → `revisar`;
   nada → crea. Sin dominio no se crea.
 - Actualiza con `batch/update` de a 100; si el lote falla, de a una. Sella `hubspot_pushed_at` con

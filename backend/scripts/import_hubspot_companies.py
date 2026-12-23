@@ -119,31 +119,13 @@ class Importer:
             (hs_ids,),
         )
         by_hs = {r["hubspot_company_id"]: r for r in cur.fetchall()}
-        domains = sorted({r["domain"] for r in rows if r["domain"] and r["hubspot_company_id"] not in by_hs})
-        by_domain: dict[str, dict] = {}
-        if domains:
-            cur.execute(
-                """
-                SELECT * FROM prospect_companies
-                 WHERE domain = ANY(%s) AND NOT is_dummy AND hubspot_company_id IS NULL
-                 ORDER BY id
-                """,
-                (domains,),
-            )
-            for r in cur.fetchall():
-                by_domain.setdefault(r["domain"], r)
-
-        # HubSpot tiene empresas repetidas (mismo dominio, otro id): la segunda no se crea.
-        same_domain = company_merge.by_domain(cur, domains)
+        # El mismo control que todas las puertas: sitio, LinkedIn o nombre.
+        finder = company_merge.Finder(cur, [d for d in rows if d["hubspot_company_id"] not in by_hs], lock=self.apply)
         merged = company_merge.merged_ids(cur, hs_ids)
         new_rows, updates = [], []
         claimed: set[int] = set()
         for d in rows:
             existing = by_hs.get(d["hubspot_company_id"])
-            if existing is None and d["domain"]:
-                cand = by_domain.get(d["domain"])
-                if cand is not None and cand["id"] not in claimed:
-                    existing = cand
             if existing is None:
                 if not d.get("name"):
                     self.stats["sin_nombre_ni_dominio"] += 1
@@ -151,17 +133,20 @@ class Importer:
                 if d["hubspot_company_id"] in merged:
                     self.stats["fusionada_en_el_hub"] += 1
                     continue
-                pool = same_domain.setdefault(d["domain"], []) if d["domain"] else []
-                twin = company_merge.find_same(d, pool)
-                if twin is not None:
+                twin, _why = finder.find(d)
+                if twin is None:
+                    finder.add({"id": 0, "hubspot_company_id": d["hubspot_company_id"],
+                                **{k: d.get(k) for k in ("name", "domain", "linkedin_url", "prospecting_status")}})
+                    new_rows.append(d)
+                    continue
+                if twin.get("hubspot_company_id") or not twin["id"] or twin["id"] in claimed:
                     self.stats["duplicada_en_hubspot_no_se_crea"] += 1
                     # Si la gemela viene en este mismo lote todavía no tiene id: la ata el sync.
                     if self.apply and twin["id"]:
                         company_merge.alias_hubspot(cur, d["hubspot_company_id"], d["name"], twin, "hubspot_import")
                     continue
-                pool.append({"id": 0, **{k: d.get(k) for k in ("name", "domain", "linkedin_url", "prospecting_status")}})
-                new_rows.append(d)
-                continue
+                cur.execute("SELECT * FROM prospect_companies WHERE id = %s", (twin["id"],))
+                existing = cur.fetchone()
             claimed.add(existing["id"])
             changes = []
             for c in FILLABLE:

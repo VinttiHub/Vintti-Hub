@@ -13,7 +13,7 @@ name: Hub cron chain
 # del plan gratuito. El repo es público: los minutos de Actions no se cobran.
 #
 #   cada 15 min  sheet-applicants-import      POST /sheets/candidates/import
-#   cada 30 min  prospecting-hubspot-sync     empresas → contactos → negocios (HubSpot → Hub)
+#   cada 30 min  prospecting-hubspot-sync     contactos → negocios (HubSpot → Hub; empresas apagado 2026-12-23)
 #                hubspot-opportunity-sync     POST /hubspot/sync/opportunities
 #                hubspot-*-push               empresas → contactos → negocios (Hub → HubSpot);
 #                                             en ese orden: un negocio espera a sus contactos
@@ -87,9 +87,9 @@ jobs:
             [ "$CODE" = "200" ] || err "Sheet applicants import: HTTP $CODE"
           }
 
-          t_hs_sync() {  # HubSpot → Hub: empresas, contactos, negocios (409 = otra corrida en curso)
+          t_hs_sync() {  # HubSpot → Hub: contactos, negocios (409 = otra corrida en curso)
             local step
-            for step in sync sync-contacts sync-deals; do
+            for step in sync-contacts sync-deals; do
               post "Prospecting HubSpot $step" "$step.json" --max-time 330 "${auth[@]}" "${json[@]}" \
                 "$API/prospecting/hubspot/$step"
               if [ "$CODE" = "409" ]; then echo "::notice::$step: otra corrida en curso; la próxima sigue."

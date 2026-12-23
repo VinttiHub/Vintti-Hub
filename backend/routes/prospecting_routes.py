@@ -589,6 +589,9 @@ def company_import():
             items = [it for it in items if lo <= it["row"] <= hi]
             resp["rows_range"] = [lo, hi]
         if not dry:
+            # Todas juntas y en orden: dos importaciones a la vez no se tranquen entre sí.
+            company_merge.lock_keys(cur, [company_merge._keys_of(it["data"]) for it in items
+                                          if it["action"] == "create"])
             for it in items:
                 if it["action"] not in ("create", "assign"):
                     continue
@@ -600,7 +603,7 @@ def company_import():
                     cur.execute("RELEASE SAVEPOINT csv_row")
                 except store.CompanyExists as exc:
                     cur.execute("ROLLBACK TO SAVEPOINT csv_row")
-                    it.update(action="skip", reason=f"Ya existe ({exc.existing.get('name')}).")
+                    it.update(action="skip", reason=f"Ya existe ({exc.existing.get('name')}): tiene {exc.existing.get('why')}.")
                 except ValueError as exc:
                     cur.execute("ROLLBACK TO SAVEPOINT csv_row")
                     it.update(action="error", reason=str(exc))
@@ -1473,6 +1476,9 @@ def clay_webhook():
     items = body["companies"] if batch else [body]
     results = []
     with _Db() as cur:
+        if batch:
+            company_merge.lock_keys(cur, [company_merge._keys_of(store.map_clay_payload(x)) for x in items
+                                          if isinstance(x, dict)])
         for item in items:
             try:
                 cur.execute("SAVEPOINT clay_item")

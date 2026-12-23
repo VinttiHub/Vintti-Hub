@@ -246,6 +246,10 @@ FILLABLE = [c for c in COLS if c not in ("hubspot_company_id",)]
 # --------------------------------------------------------------------------- #
 # Sync incremental HubSpot -> Hub
 # --------------------------------------------------------------------------- #
+# Apagado el 2026-12-23 (decisión de la owner): HubSpot creaba empresas repetidas. Las empresas sólo
+# viajan Hub → HubSpot; de allá entra únicamente la de un contacto o negocio que no tenga
+# (`ensure_companies`). Contactos y negocios siguen sincronizando.
+COMPANY_SYNC_ENABLED = False
 SYNC_SOURCE = "hubspot_sync"
 SYNC_KEY = "prospect_companies"
 SYNC_LOCK_KEY = 72_026_110_4  # advisory lock propio (el de opps es otro)
@@ -482,6 +486,9 @@ def sync(conn, client: HubSpotClient | None = None, *, dry_run: bool = False,
     pero NO dispara workflows; blinda como la importación (`shield()`), así un atraso de días
     no inscribe miles de registros de una vez con cambios viejos (decisión de la owner,
     2026-11-24)."""
+    if not COMPANY_SYNC_ENABLED and not dry_run:
+        return {"status": "disabled", "read": 0, "stats": {},
+                "note": "El sync de empresas HubSpot → Hub está apagado (2026-12-23)."}
     client = client or HubSpotClient()
     cur = conn.cursor(cursor_factory=RealDictCursor)
     store.ensure_schema(cur)
@@ -575,6 +582,29 @@ def sync(conn, client: HubSpotClient | None = None, *, dry_run: bool = False,
             conn.rollback()
 
 
+def ensure_companies(cur, client: HubSpotClient, hs_ids: list, stats: Counter, errors: list) -> None:
+    """La empresa de un contacto o negocio de HubSpot que en el Hub no tiene ninguna (2026-12-23).
+
+    El sync de empresas está apagado: ésta es la única forma en que HubSpot agrega una. Pasa por el
+    mismo control que todas (`_process_page` → Finder): si ya está, se vincula; si no, se crea."""
+    hs_ids = sorted({str(x) for x in hs_ids if x})
+    if not hs_ids:
+        return
+    cur.execute("SELECT hubspot_company_id AS h FROM prospect_companies WHERE hubspot_company_id = ANY(%s)", (hs_ids,))
+    known = {r["h"] for r in cur.fetchall()} | store.deleted_hubspot_ids(cur, "company", hs_ids)
+    todo = [x for x in hs_ids if x not in known]
+    if not todo:
+        return
+    mapping, owner = _context(cur, client)
+    fields = sync_fields(mapping)
+    props = sorted({p for pl in mapping.values() for p in pl} | set(ALWAYS) | {owner.prop["name"]})
+    page = [(map_company(rec, mapping, owner)[0], None) for rec in client.batch_read("companies", todo, props)]
+    mine: Counter = Counter()
+    _process_page(cur, page, mapping, owner, fields, False, mine, [], errors)
+    for k, n in mine.items():
+        stats[f"empresa que faltaba: {k}"] += n
+
+
 def _process_page(cur, page, mapping, owner, fields, dry_run, stats, sample, errors, catch_up=False) -> None:
     if not page:
         return
@@ -586,20 +616,11 @@ def _process_page(cur, page, mapping, owner, fields, dry_run, stats, sample, err
     by_hs: dict[str, list] = {}
     for r in cur.fetchall():
         by_hs.setdefault(r["hubspot_company_id"], []).append(dict(r))
-    missing_domains = sorted({d["domain"] for d, _ in page if d["domain"] and d["hubspot_company_id"] not in by_hs})
-    by_domain: dict[str, dict] = {}
-    if missing_domains:
-        # Una empresa nueva de HubSpot adopta la fila de Clay del mismo dominio (sin id de HubSpot).
-        cur.execute(
-            "SELECT * FROM prospect_companies WHERE domain = ANY(%s) AND NOT is_dummy "
-            "AND hubspot_company_id IS NULL ORDER BY id",
-            (missing_domains,),
-        )
-        for r in cur.fetchall():
-            by_domain.setdefault(r["domain"], dict(r))
-    # HubSpot tiene empresas repetidas (mismo dominio, otro id): la segunda no se crea en el Hub
-    # (2026-12-22). Se actualiza a medida que la página crea, por si vienen las dos juntas.
-    same_domain = company_merge.by_domain(cur, missing_domains)
+    # Las que no están por id pueden estar por sitio, LinkedIn o nombre (de Clay, a mano, o porque
+    # HubSpot la tiene dos veces). `finder` suma lo que la página crea, por si vienen dos juntas.
+    missing = [d for d, _ in page if d["hubspot_company_id"] not in by_hs]
+    finder = company_merge.Finder(cur, missing, lock=not dry_run)
+    merged = company_merge.merged_ids(cur, [d["hubspot_company_id"] for d in missing])
 
     # Owners que tocó alguien en el Hub (BDR, workflow, Clay, edición masiva) después de la
     # importación: para esos, la primera vez gana el Hub.
@@ -620,31 +641,40 @@ def _process_page(cur, page, mapping, owner, fields, dry_run, stats, sample, err
     touched: list[int] = []
     linked_contacts: list[int] = []
     for d, _ts in page:
-        rows = by_hs.get(d["hubspot_company_id"]) or ([by_domain.pop(d["domain"])] if d["domain"] in by_domain else [None])
-        for row in rows:
-            if row is None and not d.get("name"):
+        rows = by_hs.get(d["hubspot_company_id"])
+        if not rows:
+            if d["hubspot_company_id"] in merged:  # se fusionó en otra del Hub
+                stats["duplicada en HubSpot (no se crea)"] += 1
+                continue
+            if not d.get("name"):
                 stats["sin_nombre"] += 1
                 continue
-            # Eliminada en el Hub (Acciones → Eliminar): no se recrea.
-            if row is None and store.is_deleted(cur, "company", hubspot_id=d["hubspot_company_id"],
-                                                domain=d.get("domain")):
-                stats["eliminada en el Hub (no se recrea)"] += 1
-                continue
-            if row is None:
-                twin = company_merge.find_same(d, same_domain.get(d.get("domain")))
-                if twin is not None:
-                    if not dry_run:
-                        company_merge.alias_hubspot(cur, d["hubspot_company_id"], d["name"], twin, SYNC_SOURCE)
-                    stats["duplicada en HubSpot (no se crea)"] += 1
+            hit, _why = finder.find(d)
+            if hit is None:
+                # Eliminada en el Hub (Acciones → Eliminar): no se recrea.
+                if store.is_deleted(cur, "company", hubspot_id=d["hubspot_company_id"], domain=d.get("domain")):
+                    stats["eliminada en el Hub (no se recrea)"] += 1
                     continue
+                rows = [None]
+            elif hit.get("hubspot_company_id") or not hit["id"]:
+                # Ya está con otro id: HubSpot la tiene repetida. Su id apunta a la del Hub.
+                if not dry_run:
+                    company_merge.alias_hubspot(cur, d["hubspot_company_id"], d["name"], hit, SYNC_SOURCE)
+                stats["duplicada en HubSpot (no se crea)"] += 1
+                continue
+            else:
+                # Está sin id de HubSpot (Clay, a mano): la adopta.
+                cur.execute("SELECT * FROM prospect_companies WHERE id = %s", (hit["id"],))
+                rows = [dict(cur.fetchone())]
+                hit["hubspot_company_id"] = d["hubspot_company_id"]
+        for row in rows:
             cur.execute("SAVEPOINT hs_company")
             try:
                 kind, out, changes = _apply_one(cur, d, row, mapping, owner, fields, dry_run,
                                                 owner_touched=row is None or row["id"] in owner_touched)
-                if kind == "created" and d.get("domain"):
-                    same_domain.setdefault(d["domain"], []).append(
-                        {"id": out["id"] if out else 0, "name": d["name"], "domain": d["domain"],
-                         "linkedin_url": d.get("linkedin_url"), "prospecting_status": d.get("prospecting_status")})
+                if kind == "created":
+                    finder.add({**{k: d.get(k) for k in ("name", "domain", "linkedin_url", "prospecting_status",
+                                                         "hubspot_company_id")}, "id": out["id"] if out else 0})
                 if not dry_run and out is not None and kind != "same":
                     if not catch_up:
                         engine.emit_event(cur, "company", out["id"], "created" if kind == "created" else "updated",

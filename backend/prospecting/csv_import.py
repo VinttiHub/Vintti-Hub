@@ -32,6 +32,7 @@ import re
 import unicodedata
 
 from prospecting import store
+from prospecting import company_merge
 from prospecting.constants import FIELDS, STATUS_RECYCLED
 
 MAX_ROWS = 2000
@@ -371,35 +372,16 @@ def classify(cur, rows: list[dict], default_owner: str | None, bdrs: list[dict],
     """Qué pasaría con cada fila, sin escribir nada. Cada item lleva su `owner`.
     `active_emails`: usuarios activos del Hub (store.list_users). Una empresa cuyo owner ya no
     está activo (dejó de trabajar) cuenta como libre y se asigna, como una sin owner."""
+    finder = company_merge.Finder(cur, rows, lock=False)  # al aplicar, create_company traba y vuelve a mirar
+    in_file = company_merge.Finder(cur, [])
     domains = list({d for d in (store.normalize_domain(r.get("website")) for r in rows) if d})
-    existing, deleted = {}, set()
+    deleted = set()
     if domains:
-        cur.execute(
-            "SELECT id, name, domain, prospecting_owner_email, prospecting_status FROM prospect_companies "
-            "WHERE domain = ANY(%s) AND NOT is_dummy ORDER BY id",
-            (domains,),
-        )
-        for r in cur.fetchall():
-            existing.setdefault(r["domain"], dict(r))  # la más vieja, como create_company
         cur.execute("SELECT domain FROM prospect_deleted_records WHERE object = 'company' AND domain = ANY(%s)",
                     (domains,))
         deleted = {r["domain"] for r in cur.fetchall()}
-    li_keys = list({k for k in (store.normalize_linkedin_company(r.get("linkedin_url")) for r in rows) if k})
-    existing_li = {}
-    if li_keys:
-        cur.execute(
-            "SELECT id, name, domain, linkedin_url, prospecting_owner_email, prospecting_status FROM ("
-            "  SELECT *, lower(substring(linkedin_url from '/((?:company|school|showcase)/[^/?#]+)')) AS li_key"
-            "  FROM prospect_companies WHERE NOT is_dummy AND linkedin_url IS NOT NULL"
-            ") c WHERE li_key = ANY(%s) ORDER BY id",
-            (li_keys,),
-        )
-        for r in cur.fetchall():
-            k = store.normalize_linkedin_company(r["linkedin_url"])
-            if k:
-                existing_li.setdefault(k, dict(r))  # la más vieja
 
-    seen, out = set(), []
+    out = []
     for i, data in enumerate(rows, start=2):  # fila 1 = encabezados, como en Excel
         name = data.get("name")
         domain = store.normalize_domain(data.get("website"))
@@ -408,13 +390,14 @@ def classify(cur, rows: list[dict], default_owner: str | None, bdrs: list[dict],
         owner = owner or default_owner
         item = {"row": i, "name": name or "", "domain": domain or "", "linkedin": li or "",
                 "owner": owner or "", "data": data, "action": None, "reason": "", "company_id": None}
-        hit = (existing.get(domain) if domain else None) or (existing_li.get(li) if li else None)
+        me = {"id": i, "name": name, "domain": domain, "linkedin_url": data.get("linkedin_url")}
+        hit, why = finder.find(me)
+        again, again_why = in_file.find(me) if domain or li else (None, None)
         if not domain and not li:
             item.update(action="error", reason="Falta el website y el LinkedIn: sin uno de los dos no se puede saber si ya existe.")
-        elif domain and domain in seen:
-            item.update(action="skip", reason="Dominio repetido en el archivo: se usa la primera fila.")
-        elif li and li in seen:
-            item.update(action="skip", reason="LinkedIn repetido en el archivo: se usa la primera fila.")
+        elif again:
+            item.update(action="skip", reason=("LinkedIn" if again_why == "linkedin" else "Dominio")
+                        + f" repetido en el archivo: se usa la fila {again['id']}.")
         elif owner_err:
             item.update(action="error", reason=owner_err)
         elif not owner:
@@ -440,7 +423,8 @@ def classify(cur, rows: list[dict], default_owner: str | None, bdrs: list[dict],
                 item.update(action="assign", reason=f"Ya existe en Recycled (era de {cur_owner}): se reasigna.")
             else:
                 item.update(action="skip", reason=f"Ya existe y es de {cur_owner} ({status or 'sin status'}).")
-        seen.update(x for x in (domain, li) if x)
+        if (domain or li) and not again:
+            in_file.add(me)
         out.append(item)
     return out
 
@@ -452,7 +436,7 @@ def apply_row(cur, item: dict, week_label: str | None, actor: str) -> tuple:
     week = week_label or data.get("week_label")
     props_keys = {f["key"] for f in FIELDS if f.get("storage") == "props"}
     if item["action"] == "create":
-        base = {"name": data["name"], "website": data.get("website"),
+        base = {"name": data["name"], "website": data.get("website"), "linkedin_url": data.get("linkedin_url"),
                 "prospecting_owner_email": owner,
                 "lead_source": data.get("lead_source") or "Manual"}
         row = store.create_company(cur, base, actor)

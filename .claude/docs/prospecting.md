@@ -41,7 +41,7 @@ Código en `backend/prospecting/` (`constants.py`, `store.py`, `workflows.py`) +
   importación de HubSpot escriben el owner igual.
 - **Clay**: columna "HTTP API" → `POST /prospecting/clay/webhook` con `X-Clay-Token`
   (= env `CLAY_WEBHOOK_TOKEN`, propia). Acepta snake_case o los nombres de la planilla de
-  HubSpot (`_ALIASES` en `store.py`). Match por `clay_record_id`, si no por dominio.
+  HubSpot (`_ALIASES` en `store.py`). Match por `clay_record_id`, si no por `company_merge.Finder`.
   **Un re-envío nunca pisa lo que trabaja el BDR** (status, owner, start date, Not ICP,
   semana): esos sólo se rellenan si están vacíos.
   **`"recycle": true` (2026-11-25)**: para las tablas «Recycle» de Clay (empresas que ya existen y se
@@ -160,12 +160,32 @@ Código en `backend/prospecting/` (`constants.py`, `store.py`, `workflows.py`) +
   «No son duplicados» → `POST /contacts/duplicates/dismiss` guarda los pares en
   `prospect_contact_not_dup` (autocreada) y no vuelven a aparecer.
 
-### Empresas duplicadas (2026-12-22)
+### Empresas duplicadas (2026-12-22, puertas 2026-12-23)
 
+- **Toda alta de empresa pasa por `company_merge.Finder`** (un INSERT nuevo en `prospect_companies` sin él vuelve a
+  crear repetidas). `door_match()` = «la que llega ya está»: mismo sitio (en `SHARED_DOMAINS`, además nombre o
+  LinkedIn) → mismo LinkedIn si coincide el nombre o a alguna le falta el sitio → sin sitio ni LinkedIn, mismo nombre
+  exacto entre las que tampoco tienen. Mismo LinkedIn con otro nombre Y otro sitio: entra y va a «A revisar».
+  Gana la activa, después la más vieja. «Confidential» / «Stealth» no prueban nada (`_GENERIC`).
+
+  | Puerta | Si ya está |
+  |---|---|
+  | Clay `store.upsert_from_clay` | la actualiza; si coincidió por LinkedIn o la fila se fusionó, no le cambia el sitio |
+  | A mano `store.create_company` | 409 con la existente y `why`; sin sitio ni LinkedIn no se crea |
+  | CSV `csv_import.classify` | asigna / saltea (ver «Importar CSV») |
+  | Contacto o negocio de HubSpot `hubspot_companies.ensure_companies` | la vincula; si no está, crea sólo ésa |
+  | `scripts/import_hubspot_companies.py` | la adopta o anota el id repetido |
+
+- **Dos llegadas a la vez**: `lock_keys()` (`pg_advisory_xact_lock` por sitio / LinkedIn / nombre, ordenados). En un
+  lote (Clay, CSV) se toman todos al principio: si no, dos lotes cruzados se traban.
+- **`domain` sigue a `website`** también en `update_company` y Clay. `normalize_domain` saca invisibles, puerto y
+  letras raras; sin punto («aa») → None.
+- Buscar por LinkedIn usa `store.LINKEDIN_KEY_SQL` con el índice `ix_prospect_companies_linkedin`: la expresión tiene
+  que ser idéntica o lee toda la tabla (~3 s).
 - **Por qué había**: Clay, alta manual y CSV frenan por dominio; HubSpot cruza por SU id, y tiene empresas
   repetidas (Monkedia: dos ids, mismo dominio). 822 dominios repetidos en el Hub.
-- **La regla vive sólo en `prospecting/company_merge.py::same_company`**: mismo dominio **y** (mismo LinkedIn,
-  o mismo nombre normalizado / uno contenido en el otro). Dominio solo NO alcanza (`linktr.ee` tenía 65 filas;
+- **Cuándo dos que ya están se fusionan solas: `same_company`** (más estricta): mismo dominio **y** (mismo LinkedIn,
+  o mismo nombre normalizado / uno contenido en el otro), o las reglas de LinkedIn / nombre de arriba. Dominio solo NO alcanza (`linktr.ee` tenía 65 filas;
   `SHARED_DOMAINS`).
 - **El sync y la importación de empresas ya no crean la segunda**: el id de HubSpot repetido se anota en
   `prospect_deleted_records` con `merged_into` (stat `duplicada en HubSpot (no se crea)`). Contactos y negocios de
@@ -197,6 +217,9 @@ Código en `backend/prospecting/` (`constants.py`, `store.py`, `workflows.py`) +
   el mail del owner en HubSpot no siempre es el `email_vintti`. La primera corrida no lo hacía y
   dejó sin owner empresas de BDRs activas (Valeria Arias, Semana 30). `--audit` lo diagnostica y
   `--repair-owners` lo corrige sin pisar un owner que puso una persona o un workflow.
+- **APAGADO el 2026-12-23** (`hubspot_companies.COMPANY_SYNC_ENABLED = False`, decisión de la owner: creaba repetidas).
+  Las empresas viajan sólo Hub → HubSpot; siguen contactos y negocios. `POST /prospecting/hubspot/sync` responde
+  `disabled` (`?dry=1` sigue). Lo de abajo describe cómo era, y `_process_page` lo sigue usando `ensure_companies`.
 - **Sync HubSpot → Hub de empresas (2026-11-04)**, mientras los BDRs sigan usando HubSpot. Sólo
   en esa dirección (el Hub no escribe empresas en HubSpot). Cron cada 30 min
   `.github/workflows/prospecting-hubspot-sync.yml` → `POST /prospecting/hubspot/sync`
@@ -452,7 +475,7 @@ Código en `backend/prospecting/` (`constants.py`, `store.py`, `workflows.py`) +
   empresa "…"» al final del buscador de empresa del panel del contacto (queda asociada al guardar).
   Un solo modal, `ProspectingContacts.newCompanyModal()`. `POST /prospecting/companies` →
   `store.create_company()`: cualquiera con acceso, `lead_source = 'Manual'`, owner sólo BDR activo,
-  **dominio repetido → 409 con la existente** («Usar esta»). La lista de borrados no la frena (lo
+  **ya está (sitio o LinkedIn) → 409 con la existente** («Usar esta»); exige sitio o LinkedIn. La lista de borrados no la frena (lo
   decide una persona). Cada campo con valor queda como cambio desde vacío y pasa por
   `_run_instant()`, así el owner dispara el workflow 2 igual que con Clay.
 - **Importar CSV (2026-11-25)**: Empresas → «Importar CSV» → `POST /prospecting/companies/import`

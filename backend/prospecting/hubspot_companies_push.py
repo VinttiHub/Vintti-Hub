@@ -38,6 +38,7 @@ import logging
 import os
 from collections import Counter
 
+from prospecting import company_merge
 from prospecting import hubspot_companies as hs_companies
 from prospecting import store
 from prospecting.hubspot_compare import _diffs, hubspot_moved
@@ -138,7 +139,10 @@ class _Ctx:
                                       self.mapping, self.owner, self.sync_fields)
 
     def moved(self, r: dict, rec: dict) -> list[str]:
-        """Campos que cambiaron en HubSpot desde la foto y el sync todavía no trajo."""
+        """Campos que cambiaron en HubSpot desde la foto y el sync todavía no trajo. Con el sync
+        de empresas apagado nadie los va a traer: no se espera nada, gana el Hub."""
+        if not hs_companies.COMPANY_SYNC_ENABLED:
+            return []
         base = r.setdefault("_base", self.baseline(r))
         if not base:
             return []
@@ -372,10 +376,13 @@ def _plan_creates(ctx, client, cur, rows, stats, rejected, sample, updates) -> N
     bound = {}
     if ids:
         cur.execute("SELECT id, hubspot_company_id FROM prospect_companies WHERE hubspot_company_id = ANY(%s)", (ids,))
-        bound = {str(x["hubspot_company_id"]): x["id"] for x in cur.fetchall()}
+        bound = {**company_merge.merged_ids(cur, ids), **{str(x["hubspot_company_id"]): x["id"] for x in cur.fetchall()}}
     for r in rows:
         line = {"empresa": r["id"], "nombre": r.get("name"), "dominio": r.get("domain")}
         cands = found.get(r["domain"].lower()) or []
+        if company_merge.is_shared(r["domain"]):  # linktr.ee: sólo si además se llama igual
+            cands = [x for x in cands if company_merge.norm_name((x.get("properties") or {}).get("name"))
+                     == company_merge.norm_name(r.get("name"))]
         free = [x for x in cands if str(x["id"]) not in bound]
         if cands and not free:
             stats["revisar: el dominio ya es de otra empresa del Hub"] += 1
